@@ -13,6 +13,7 @@ var model: Node3D
 var label: Label
 var previous: Button
 var following: Button
+var choose: Button
 var language := "en"
 
 func _ready() -> void:
@@ -88,6 +89,7 @@ func build_ui() -> void:
 	var words: Array = WORDS[language]
 	previous = make_button(row, words[1], step.bind(-1))
 	make_button(row, words[3], back)
+	choose = make_button(row, {"en":"Use car","ar":"اختر السيارة","pt":"Usar carro"}[language], select_car)
 	following = make_button(row, words[2], step.bind(1))
 
 func make_button(row: HBoxContainer, title: String, callback: Callable) -> Button:
@@ -105,6 +107,7 @@ func show_model() -> void:
 		model.queue_free()
 		model = null
 	var words: Array = WORDS[language]
+	choose.disabled = vehicles.is_empty()
 	previous.disabled = vehicles.size() < 2
 	following.disabled = vehicles.size() < 2
 	if vehicles.is_empty():
@@ -144,6 +147,16 @@ func step(amount: int) -> void:
 func _process(delta: float) -> void:
 	if is_instance_valid(platform):
 		platform.rotate_y(delta * 0.45)
+
+func select_car() -> void:
+	if vehicles.is_empty():
+		return
+	var cfg := ConfigFile.new()
+	cfg.load("user://progress.cfg")
+	cfg.set_value("game", "vehicle", vehicles[index])
+	cfg.set_value("game", "language", language)
+	if cfg.save("user://progress.cfg") == OK:
+		back()
 
 func back() -> void:
 	get_tree().change_scene_to_file("res://scenes/Garage.tscn")

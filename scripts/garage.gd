@@ -11,6 +11,9 @@ var language: String = "en"
 var completed: int = 0
 var dirt: Array[Area3D] = []
 var car: Node3D
+var selected_vehicle := ""
+var dirt_positions: Array[Vector3] = []
+var original_wheel_material: Material
 var body: MeshInstance3D
 var wheel: MeshInstance3D
 var paint_material: StandardMaterial3D
@@ -83,6 +86,8 @@ func build_world() -> void:
 	box_mesh(self, Vector3(2.5,0.16,1.2), Vector3(-5,1.15,-3), Color("#476377"))
 	car = Node3D.new()
 	add_child(car)
+	if try_imported_car():
+		return
 	body = box_mesh(car, Vector3(2.6,0.65,4.0), Vector3(0,0.9,0), COLOURS[0])
 	paint_material = body.material_override as StandardMaterial3D
 	box_mesh(car, Vector3(2.05,0.7,1.85), Vector3(0,1.55,-0.25), Color("#7cc9e8"))
@@ -103,6 +108,77 @@ func build_world() -> void:
 	for side in [-1, 1]:
 		box_mesh(car, Vector3(0.55,0.23,0.12), Vector3(side*0.82,0.98,2.04), Color("#fff2a3"))
 		box_mesh(car, Vector3(0.55,0.23,0.12), Vector3(side*0.82,0.98,-2.04), Color("#f55e66"))
+
+func try_imported_car() -> bool:
+	var file := "res://assets/kenney_racing/vehicles.json"
+	if not FileAccess.file_exists(file):
+		return false
+	var list: Variant = JSON.parse_string(FileAccess.get_file_as_string(file))
+	if not list is Array or list.is_empty():
+		return false
+	var candidates: Array = list.duplicate()
+	if selected_vehicle in candidates:
+		candidates.erase(selected_vehicle)
+		candidates.push_front(selected_vehicle)
+	for path in candidates:
+		var packed := load(path) as PackedScene
+		if packed == null:
+			continue
+		var imported := packed.instantiate() as Node3D
+		if imported == null:
+			continue
+		car.add_child(imported)
+		var b := find_part(imported, "body")
+		var tire := find_part(imported, "wheel-front-right")
+		if b == null or tire == null:
+			car.remove_child(imported)
+			imported.free()
+			continue
+		var bounds := AABB()
+		var first := true
+		for child in imported.find_children("*", "MeshInstance3D", true, false):
+			var mesh := child as MeshInstance3D
+			var relative := car.global_transform.affine_inverse() * mesh.global_transform
+			var part: AABB = relative * mesh.get_aabb()
+			bounds = part if first else bounds.merge(part)
+			first = false
+		var span := maxf(bounds.size.x, maxf(bounds.size.y, bounds.size.z))
+		if span <= 0.001:
+			car.remove_child(imported)
+			imported.free()
+			continue
+		var factor := 4.3 / span
+		imported.scale *= factor
+		var centre := bounds.get_center()
+		imported.position -= Vector3(centre.x, bounds.position.y, centre.z) * factor
+		body = b
+		wheel = tire
+		original_wheel_material = wheel.material_override
+		paint_material = material(COLOURS[0])
+		body.material_override = paint_material
+		var relative := car.global_transform.affine_inverse() * body.global_transform
+		var surface: AABB = relative * body.get_aabb()
+		var p := surface.position
+		var size := surface.size
+		dirt_positions = [
+			Vector3(p.x + size.x * 0.28, p.y + size.y + 0.04, p.z + size.z * 0.2),
+			Vector3(p.x + size.x * 0.72, p.y + size.y + 0.04, p.z + size.z * 0.8),
+			Vector3(p.x + size.x + 0.04, p.y + size.y * 0.48, p.z + size.z * 0.3),
+			Vector3(p.x - 0.04, p.y + size.y * 0.48, p.z + size.z * 0.7),
+			Vector3(p.x + size.x * 0.5, p.y + size.y * 0.55, p.z + size.z + 0.04)
+		]
+		selected_vehicle = str(path)
+		return true
+	return false
+
+func find_part(root: Node3D, part_name: String) -> MeshInstance3D:
+	for child in root.find_children("*", "MeshInstance3D", true, false):
+		var cursor: Node = child
+		while cursor != null and cursor != root:
+			if str(cursor.name).to_lower().replace("_", "-") == part_name:
+				return child as MeshInstance3D
+			cursor = cursor.get_parent()
+	return null
 
 func build_ui() -> void:
 	var canvas := CanvasLayer.new()
@@ -178,6 +254,8 @@ func reset_job() -> void:
 	paint_material.albedo_color = COLOURS[0]
 	wheel.material_override = material(Color("#d8584e"))
 	var locations := [Vector3(0.65,1.25,1.45),Vector3(-0.6,1.25,1.45),Vector3(1.32,0.95,0.55),Vector3(1.32,0.95,-0.7),Vector3(0.1,1.25,-1.65)]
+	if not dirt_positions.is_empty():
+		locations = dirt_positions.duplicate()
 	for pos in locations:
 		var patch := Area3D.new()
 		patch.position = pos
@@ -212,7 +290,7 @@ func on_patch_input(_camera: Node, event: InputEvent, _pos: Vector3, _normal: Ve
 func repair() -> void:
 	if dirt.is_empty() and not job_done:
 		fixed = true
-		wheel.material_override = material(Color("#303c48"))
+		wheel.material_override = original_wheel_material if not dirt_positions.is_empty() else material(Color("#303c48"))
 		refresh()
 
 func paint() -> void:
@@ -272,6 +350,7 @@ func load_progress() -> void:
 	var config := ConfigFile.new()
 	if config.load("user://progress.cfg") == OK:
 		completed = maxi(0,int(config.get_value("game","completed",0)))
+		selected_vehicle = str(config.get_value("game","vehicle",""))
 		var saved := str(config.get_value("game","language","en"))
 		if WORDS.has(saved):
 			language = saved
@@ -280,4 +359,5 @@ func save_progress() -> void:
 	var config := ConfigFile.new()
 	config.set_value("game","completed",completed)
 	config.set_value("game","language",language)
+	config.set_value("game","vehicle",selected_vehicle)
 	config.save("user://progress.cfg")
