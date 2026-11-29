@@ -1,8 +1,3 @@
-# Carfixivo
-3D Kids Car Garage, Repair, Wash & Driving Game.
-Package target: com.mhmmad.carfixivo.
-
-## Foundation milestone (not a release)
-Original procedural 3D garage prototype: rotate car, remove dirt patches, replace a damaged wheel, choose paint, save completion count; Arabic, English and Brazilian Portuguese UI. External assets and all remaining missions are pending. This is not a store-ready game.
-Open project.godot using Godot 4.6 stable. GitHub Actions runs import and startup checks. No advertisements or network services.
-See docs/PROJECT_SPEC.md and docs/SOURCES.md. No third-party asset files are bundled yet.
+# Carfixivo — new foundation v0.2
+The old garage and showroom are replaced, not restyled. New original gameplay code, Toolbench 11 CC0 vehicle designs, Poly Haven environment panoramas, five workshop locations, interactive washing, wheel removal/refit, individual paint materials, a delivery obstacle course, local rewards, language settings. External assets acquired at build time. No advertisements, music or network at runtime.
+This remains a preview; the 100-mission/20-car commercial goal is not implemented. The APK size gate runs after uploading the valid test artifact and fails if it is below 100 MB. No dummy files. See docs/SOURCES.md.

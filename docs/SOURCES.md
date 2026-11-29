@@ -1,23 +1,6 @@
-# Approved external candidates — not downloaded or incorporated
-Before import, record exact revision, file list, licence and attribution; verify mobile performance and Godot version. The following are candidate links, not a claim that every included file is redistributable.
-
-|ID|Source|Expected licence / gate|
-|--|--|--|
-|01|https://kenney.nl/assets/toy-car-kit|CC0, verify archive|
-|02|https://kenney.nl/assets/car-kit|CC0|
-|03|https://quaternius.com/packs/cars.html|CC0|
-|05|https://3dassets.dev/packs/car-repair-garage-and-mot-workshop|CC0, verify|
-|07|https://tevy.dev/models/workshop-building|CC0, verify|
-|09|https://poly.pizza/explore|per model; CC0 or attributed CC BY only|
-|10|https://kenney.nl/assets/ui-pack|CC0|
-|11|https://kenney.nl/assets/ui-pack-adventure|CC0|
-|12|https://kenney.nl/assets/particle-pack|CC0|
-|13|https://kenney.nl/assets/racing-kit|CC0|
-|14|https://kenney.nl/assets/pattern-pack|CC0|
-|15|https://github.com/ctkerns/DragAndSnap|MIT candidate; touch adaptation|
-|16|https://github.com/JustKesha/godot-dragndrop-3d|MIT candidate|
-|17|https://github.com/maantho/gpu-texture-painter|Do not import compute renderer; original masks instead|
-|18|https://github.com/KenneyNL/Starter-Kit-Racing|verify code and art independently|
-|19|https://github.com/gdquest-demos/godot-shaders|verify individual shaders|
-|20|https://github.com/godotengine/godot-demo-projects|verify individual examples|
-Internal kit: https://github.com/mhmmad444410aa-ai/Android-Game-Development-Kit
+# Rebuild source register
+Previous Kenney template and resources are not used.
+Toolbench Low-poly Vehicles Kit 1.0: https://toolbenchdev.com/gamedev/cc0-game-assets/low-poly-vehicles-kit/ — declares CC0, eleven vehicles with separate wheels and Paint surface. https://toolbenchdev.com/downloads/lowpoly-vehicles-kit-1.0.zip
+Poly Haven CC0 panoramas: garage, workshop, university_workshop, industrial_workshop_foundry, sunset_jhbcentral. https://polyhaven.com/license — build-time API requests use a unique User-Agent and verify MD5 when supplied. No API calls in game.
+The import script writes manifest and provenance hashes. External assets not downloaded in the chat; CI downloads and validates them. Original GDScript for garage, no upstream gameplay copied.
+Quality gates: headless import, 11 car resources, five panorama resources, smoke interactions, signed APK, package ID, file digest. APK >100,000,000 bytes is a separate acceptance check after artifact upload. Not guaranteed by source asset sizes. Device testing and remaining commercial scope still pending.

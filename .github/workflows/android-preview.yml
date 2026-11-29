@@ -46,11 +46,12 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
-          python3 tools/import_kenney.py
+          python3 tools/import_assets.py
           GODOT=/tmp/godot/Godot_v4.6-stable_linux.x86_64
           "$GODOT" --headless --path . --editor --import --quit 2>&1 | tee /tmp/import.log
           if grep -E 'SCRIPT ERROR|Parse Error|^ERROR:' /tmp/import.log; then exit 1; fi
-          "$GODOT" --headless --path . --script res://tests/verify_vehicles.gd
+          "$GODOT" --headless --path . --script res://tests/check_assets.gd
+          "$GODOT" --headless --path . --script res://tests/check_game.gd
           mkdir -p build
           export GODOT_ANDROID_KEYSTORE_DEBUG_PATH="$HOME/.android/debug.keystore"
           export GODOT_ANDROID_KEYSTORE_DEBUG_USER=androiddebugkey
@@ -74,10 +75,18 @@ jobs:
           if-no-files-found: warn
       - uses: actions/upload-artifact@v4
         with:
-          name: Carfixivo-preview-APK
+          name: Carfixivo-redesign-preview-APK
           path: |
             build/Carfixivo-preview.apk
             build/SHA256SUMS.txt
             build/signature.txt
             build/package.txt
           if-no-files-found: error
+      - name: Check requested APK size
+        run: |
+          bytes=$(stat -c%s build/Carfixivo-preview.apk)
+          echo "APK size: $bytes bytes"
+          if [ "$bytes" -le 100000000 ]; then
+            echo "::error::APK is below the requested 100 MB. No padding added. Preview artifact is still available."
+            exit 1
+          fi

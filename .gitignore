@@ -1,7 +1,9 @@
 .godot/
 build/
+assets/content.json
+assets/SOURCES.txt
+assets/cars/
+assets/skies/
 *.apk
-*.aab
 *.keystore
-*.jks
 export_credentials.cfg
