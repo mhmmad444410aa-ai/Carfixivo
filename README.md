@@ -1,3 +1,7 @@
-# Carfixivo — new foundation v0.2
-The old garage and showroom are replaced, not restyled. New original gameplay code, Toolbench 11 CC0 vehicle designs, Poly Haven environment panoramas, five workshop locations, interactive washing, wheel removal/refit, individual paint materials, a delivery obstacle course, local rewards, language settings. External assets acquired at build time. No advertisements, music or network at runtime.
-This remains a preview; the 100-mission/20-car commercial goal is not implemented. The APK size gate runs after uploading the valid test artifact and fails if it is below 100 MB. No dummy files. See docs/SOURCES.md.
+# Carfixivo
+
+Previous 3D garage and visual-review designs cancelled by owner request. No old gameplay, models, backgrounds, interfaces or build workflows are active in this branch.
+
+Next design: evaluate commercially reusable, cohesive 2D or 2.5D artwork and actual gameplay templates before selecting a new implementation. Real 3D is not required. Keep Carfixivo identity and project history; do not ship old APKs as a new version.
+
+Status: design reset; no replacement build exists yet.
