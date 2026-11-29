@@ -24,7 +24,19 @@ with tempfile.TemporaryDirectory() as folder:
         raise RuntimeError(f"Expected multiple vehicle models; found {len(cars)}")
     if DEST.exists():
         shutil.rmtree(DEST)
-    shutil.copytree(models, DEST / "models", ignore=shutil.ignore_patterns("*.import", "*.uid", "*.blend", "*.blend1", "*.fbx", "*.obj", "*.mtl"))
+    # Copy raw art only. Upstream .tscn/.tres depend on its original res://models tree.
+    # The showroom and garage load raw GLB imports, never the upstream mesh library.
+    allowed = {".glb", ".gltf", ".bin", ".png", ".jpg", ".jpeg", ".webp", ".ktx2", ".tga"}
+    for asset in sorted(models.rglob("*")):
+        if asset.is_file() and asset.suffix.lower() in allowed:
+            target = DEST / "models" / asset.relative_to(models)
+            target.parent.mkdir(parents=True, exist_ok=True)
+            shutil.copy2(asset, target)
+    for car in cars:
+        if not (DEST / "models" / car.relative_to(models)).is_file():
+            raise RuntimeError(f"Missing copied car {car.name}")
+    if any(p.suffix.lower() in {".tscn", ".tres", ".res", ".scn", ".gd"} for p in (DEST / "models").rglob("*") if p.is_file()):
+        raise RuntimeError("Unexpected upstream Godot resource copied")
     paths = ["res://" + (DEST / "models" / p.relative_to(models)).relative_to(ROOT).as_posix() for p in cars]
     (DEST / "vehicles.json").write_text(json.dumps(paths, indent=2), encoding="utf-8")
     (DEST / "SOURCE.txt").write_text(f"Kenney Starter Kit Racing\n{URL}\nRevision: {REV}\n3D art: CC0 1.0 https://creativecommons.org/publicdomain/zero/1.0/\n", encoding="utf-8")
