@@ -1,7 +1,5 @@
-# Carfixivo
-
-Previous 3D garage and visual-review designs cancelled by owner request. No old gameplay, models, backgrounds, interfaces or build workflows are active in this branch.
-
-Next design: evaluate commercially reusable, cohesive 2D or 2.5D artwork and actual gameplay templates before selecting a new implementation. Real 3D is not required. Keep Carfixivo identity and project history; do not ship old APKs as a new version.
-
-Status: design reset; no replacement build exists yet.
+# Carfixivo — new illustrated 2.5D edition
+Owner approved the new illustrated design. This is the first playable implementation, not a finished game.
+Three touch mechanics: cleaning individual dirt marks, removing/refitting wheel bolts and dragging tyre, and painting body sections. Twelve sequential missions, coins, three languages, saved settings, short SFX only. Landscape, offline. No ads.
+Required art archive: upload the prepared `Carfixivo-artwork.zip` to repository root without extracting, or extract its assets/ folder into the repository. The Android workflow triggers on asset changes; it deliberately does not start on the initial code-only commit. It builds a debug preview and verifies package/signature/hash. The original PNG illustrations cannot be directly uploaded via the connected text-based GitHub tools in this session. No APK exists yet.
+The visual implementation uses crops of the approved generated illustration; independent sprite layers and a larger content library are future work, not claimed here. No forced APK size padding. Prior Android setup reused from the working build history; previous 3D gameplay and assets are not reused.

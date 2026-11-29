@@ -1,5 +1,3 @@
 .godot/
 build/
-*.apk
 *.keystore
-export_credentials.cfg

@@ -1,0 +1,2 @@
+# Art provenance
+Approved original generated illustrations, cropped and colour-processed for the game. No external assets are claimed in this initial implementation. External candidates: Grab3D Cozy Cars sprites (CC0), Devil's Workshop 2D Car Pack (CC0). Evaluate availability and cohesion before incorporating them; avoid the previously failing API. Existing Godot 4.6 build configuration reused from project history.
