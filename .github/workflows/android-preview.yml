@@ -33,6 +33,11 @@ jobs:
           unzip -q /tmp/templates.tpz -d /tmp/templates
           mkdir -p "$HOME/.local/share/godot/export_templates/4.6.stable" "$HOME/.config/godot" "$HOME/.android"
           cp -a /tmp/templates/templates/. "$HOME/.local/share/godot/export_templates/4.6.stable/"
+          test -s "$HOME/.local/share/godot/export_templates/4.6.stable/android_debug.apk"
+          test -s "$HOME/.local/share/godot/export_templates/4.6.stable/android_release.apk"
+          test -x "$JAVA_HOME/bin/java"
+          test -x "$ANDROID_HOME/platform-tools/adb"
+          "$ANDROID_HOME/build-tools/35.0.1/apksigner" version
           if [ ! -f "$HOME/.android/debug.keystore" ]; then
             keytool -genkeypair -keystore "$HOME/.android/debug.keystore" -storepass android -keypass android -alias androiddebugkey -keyalg RSA -keysize 2048 -validity 10000 -dname "CN=Android Debug,O=Android,C=US"
           fi
@@ -47,13 +52,26 @@ jobs:
           if grep -E 'SCRIPT ERROR|Parse Error|^ERROR:' /tmp/import.log; then exit 1; fi
           "$GODOT" --headless --path . --script res://tests/verify_vehicles.gd
           mkdir -p build
-          "$GODOT" --headless --path . --export-debug "Android Preview" build/Carfixivo-preview.apk 2>&1 | tee /tmp/export.log
+          export GODOT_ANDROID_KEYSTORE_DEBUG_PATH="$HOME/.android/debug.keystore"
+          export GODOT_ANDROID_KEYSTORE_DEBUG_USER=androiddebugkey
+          export GODOT_ANDROID_KEYSTORE_DEBUG_PASSWORD=android
+          keytool -list -keystore "$GODOT_ANDROID_KEYSTORE_DEBUG_PATH" -storepass android -alias androiddebugkey >/dev/null
+          "$GODOT" --headless --verbose --path . --export-debug "Android Preview" build/Carfixivo-preview.apk 2>&1 | tee /tmp/export.log
           if grep -E 'SCRIPT ERROR|Parse Error|^ERROR:' /tmp/export.log; then exit 1; fi
           test -s build/Carfixivo-preview.apk
           "$ANDROID_HOME/build-tools/35.0.1/apksigner" verify --print-certs build/Carfixivo-preview.apk | tee build/signature.txt
           "$ANDROID_HOME/build-tools/35.0.1/aapt" dump badging build/Carfixivo-preview.apk > build/package.txt
           grep -F "package: name='com.mhmmad.carfixivo.preview'" build/package.txt
           (cd build && sha256sum Carfixivo-preview.apk > SHA256SUMS.txt)
+      - name: Preserve diagnostic logs even on failure
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: android-export-diagnostics
+          path: |
+            /tmp/import.log
+            /tmp/export.log
+          if-no-files-found: warn
       - uses: actions/upload-artifact@v4
         with:
           name: Carfixivo-preview-APK
