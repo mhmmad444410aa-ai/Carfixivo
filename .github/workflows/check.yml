@@ -10,6 +10,8 @@ jobs:
     timeout-minutes: 10
     steps:
       - uses: actions/checkout@v4
+      - name: Acquire pinned CC0 models
+        run: python3 tools/import_kenney.py
       - name: Download pinned Godot
         run: |
           curl --fail --location --retry 3 https://github.com/godotengine/godot-builds/releases/download/4.6-stable/Godot_v4.6-stable_linux.x86_64.zip -o godot.zip
@@ -22,4 +24,12 @@ jobs:
           GODOT=/tmp/godot/Godot_v4.6-stable_linux.x86_64
           "$GODOT" --headless --path . --editor --import --quit 2>&1 | tee import.log
           "$GODOT" --headless --path . --quit-after 120 2>&1 | tee smoke.log
-          if grep -E 'SCRIPT ERROR|Parse Error|^ERROR:' import.log smoke.log; then exit 1; fi
+          "$GODOT" --headless --path . --script res://tests/verify_vehicles.gd 2>&1 | tee vehicles.log
+          "$GODOT" --headless --path . res://scenes/Showroom.tscn --quit-after 120 2>&1 | tee showroom.log
+          if grep -E 'SCRIPT ERROR|Parse Error|^ERROR:' import.log smoke.log vehicles.log showroom.log; then exit 1; fi
+      - name: Upload imported source assets
+        uses: actions/upload-artifact@v4
+        with:
+          name: kenney-cc0-models
+          path: assets/kenney_racing/
+          if-no-files-found: error

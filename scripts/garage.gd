@@ -26,6 +26,7 @@ var paint_button: Button
 var rotate_button: Button
 var new_button: Button
 var finish_button: Button
+var showroom_button: Button
 var panel: HBoxContainer
 var stage: int = 0
 var job_done: bool = false
@@ -150,6 +151,10 @@ func build_ui() -> void:
 	rotate_button = action_button(rotate_car)
 	finish_button = action_button(finish_job)
 	new_button = action_button(reset_job)
+	showroom_button = action_button(open_showroom)
+
+func open_showroom() -> void:
+	get_tree().change_scene_to_file("res://scenes/Showroom.tscn")
 
 func action_button(callback: Callable) -> Button:
 	var b := Button.new()
@@ -255,6 +260,7 @@ func refresh() -> void:
 	rotate_button.text = words[5]
 	new_button.text = words[6]
 	finish_button.text = words[8]
+	showroom_button.text = {"en":"Cars", "ar":"السيارات", "pt":"Carros"}[language]
 	repair_button.disabled = not dirt.is_empty() or fixed or job_done
 	paint_button.disabled = not fixed or job_done
 	finish_button.disabled = not painted or job_done
