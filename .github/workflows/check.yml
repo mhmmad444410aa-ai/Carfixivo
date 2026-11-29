@@ -1,0 +1,25 @@
+name: Godot checks
+on:
+  push:
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  smoke:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - name: Download pinned Godot
+        run: |
+          curl --fail --location --retry 3 https://github.com/godotengine/godot-builds/releases/download/4.6-stable/Godot_v4.6-stable_linux.x86_64.zip -o godot.zip
+          unzip -q godot.zip -d /tmp/godot
+          chmod +x /tmp/godot/Godot_v4.6-stable_linux.x86_64
+      - name: Import and smoke test
+        shell: bash
+        run: |
+          set -o pipefail
+          GODOT=/tmp/godot/Godot_v4.6-stable_linux.x86_64
+          "$GODOT" --headless --path . --editor --import --quit 2>&1 | tee import.log
+          "$GODOT" --headless --path . --quit-after 120 2>&1 | tee smoke.log
+          if grep -E 'SCRIPT ERROR|Parse Error|^ERROR:' import.log smoke.log; then exit 1; fi
