@@ -5,6 +5,9 @@ pin="833c8ed7b16431198b15ea0caef910a08014f1ef"
 sources={
  "car":("https://raw.githubusercontent.com/Vuena/free-low-poly-toy-cars-cc0/"+pin+"/GLB/02_muscle/muscle_blue.glb",325276),
  "police":("https://raw.githubusercontent.com/Vuena/free-low-poly-toy-cars-cc0/"+pin+"/GLB/14_police/police_classic.glb",300448),
+ "spectral":("https://raw.githubusercontent.com/JaronKBragg7337/spectral-gt-rs/34499c501908818a2b08e589a7aecf963343cee7/spectral_gt_rs_game_ready.glb",4688844),
+ "trolley":("https://tevy.dev/models/tyre-trolley/v1/lod0.glb",None),
+ "vise":("https://tevy.dev/models/bench-vise/v1/lod0.glb",None),
  "workshop":("https://tevy.dev/models/workshop-building/v2/lod0.glb",None),
  "lift":("https://tevy.dev/models/two-post-lift/v1/lod0.glb",None),
  "bench":("https://tevy.dev/models/tool-chest-bench/v1/lod0.glb",None),
@@ -32,6 +35,9 @@ for name,(url,size) in sources.items():
     if name in ["car","police"]:
         nodes={n.get("name") for n in doc["nodes"]}
         assert {"wheel_FL","wheel_FR","wheel_RL","wheel_RR"}<=nodes,nodes
+    if name=="spectral":
+        nodes={n.get("name") for n in doc["nodes"]}
+        assert all(prefix+"_Tire" in nodes and prefix+"_Brake_Disc" in nodes for prefix in ["Front_Left","Front_Right","Rear_Left","Rear_Right"]), "Missing original detailed wheel/brake components"
     expected={"workshop":["roller_door_L","roller_door_R"],"lift":["carriage_L","carriage_R","arm_FL","arm_RL","arm_FR","arm_RR"],"bench":["drawer_1","drawer_6"]}
     if name in expected:
         assert set(expected[name]) <= {n.get("name") for n in doc.get("nodes",[])}, f"{name}: missing moving parts"
@@ -45,4 +51,4 @@ for name,(url,size) in sources.items():
     assert not set(d.get("extensionsRequired",[]))&{"KHR_mesh_quantization","EXT_meshopt_compression","KHR_meshopt_compression","KHR_draco_mesh_compression"},name
     report[name]={"url":url,"license":"CC0-1.0","original_sha256":hashlib.sha256(raw).hexdigest(),"sha256":hashlib.sha256(converted).hexdigest(),"mesh_count":len(d["meshes"]),"nodes":[x.get("name") for x in d.get("nodes",[])]}
 (O/"3d-asset-report.json").write_text(json.dumps(report,indent=2))
-print("PASS: independent wheel hierarchy and seven licensed GLB assets; workshop doors, lift arms and tool drawers")
+print("PASS: independent wheel hierarchy and ten licensed GLB assets; workshop doors, lift arms and tool drawers")
