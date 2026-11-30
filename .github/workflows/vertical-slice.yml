@@ -30,6 +30,8 @@ jobs:
         run: |
           set -euo pipefail
           GODOT=/tmp/godot/Godot_v4.6-stable_linux.x86_64
+          test -s assets/ui/preview_icon.svg
+          grep -Fx 'config/icon="res://assets/ui/preview_icon.svg"' project.godot
           "$GODOT" --headless --path . --editor --import --quit 2>&1 | tee review_output/import.log
           if grep -E 'SCRIPT ERROR|Parse Error|^ERROR:' review_output/import.log; then exit 1; fi
           for vehicle in 0 1; do
@@ -122,6 +124,7 @@ jobs:
           "$ANDROID_HOME/build-tools/35.0.1/apksigner" verify --print-certs build/Carfixivo-preview.apk | tee build/signature.txt
           "$ANDROID_HOME/build-tools/35.0.1/aapt" dump badging build/Carfixivo-preview.apk > build/package.txt
           grep -F "package: name='com.mhmmad.carfixivo.preview'" build/package.txt
+          grep -E "^application-icon-[0-9]+:" build/package.txt
           (cd build && sha256sum Carfixivo-preview.apk > SHA256SUMS.txt)
           stat -c 'APK size: %s bytes' build/Carfixivo-preview.apk | tee build/size.txt
       - name: Preserve export diagnostic log
