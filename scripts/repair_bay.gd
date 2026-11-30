@@ -101,44 +101,40 @@ func room() -> void:
     var env=WorldEnvironment.new()
     var e=Environment.new()
     e.background_mode=Environment.BG_COLOR
-    e.background_color=Color("#c1e7ed")
+    e.background_color=Color("#9ac4d5")
     e.ambient_light_source=Environment.AMBIENT_SOURCE_COLOR
-    e.ambient_light_color=Color("#e8f5ff")
-    e.ambient_light_energy=.75
+    e.ambient_light_color=Color("#e6edf5")
+    e.ambient_light_energy=.62
     e.tonemap_mode=Environment.TONE_MAPPER_FILMIC
     env.environment=e
     add_child(env)
-    var key=DirectionalLight3D.new()
-    add_child(key)
-    key.rotation_degrees=Vector3(-48,-36,0)
-    key.light_energy=1.7
-    key.shadow_enabled=true
-    spot(Vector3(3,4,2),Color("#e6f6ff"),2.6,10)
-    spot(Vector3(-3,3,-3),Color("#ffd7a2"),1.8,9)
-    block("Floor",Vector3(0,-.16,0),Vector3(13,.3,12),Color("#829baa"))
-    block("BackWall",Vector3(-5.8,2.1,0),Vector3(.24,4.4,12),Color("#cbdde0"))
-    block("RearWall",Vector3(0,2.1,-5.8),Vector3(12,4.4,.24),Color("#b4cfd5"))
-    block("WallStripe",Vector3(-5.64,1.28,0),Vector3(.06,.28,12),Color("#267f9b"))
-    block("RearStripe",Vector3(0,1.28,-5.64),Vector3(12,.28,.06),Color("#267f9b"))
-    for i in range(8):
-        block("FloorJoint",Vector3(0,.003,-5.2+i*1.45),Vector3(12,.008,.018),Color("#6b8998"))
-        block("FloorJoint",Vector3(-5.2+i*1.45,.003,0),Vector3(.018,.008,12),Color("#6b8998"))
-    block("ServicePlatform",Vector3(0,.18,0),Vector3(3.5,.36,5.2),Color("#264b68"))
-    for x in [-1.59,1.59]:
-        block("SafetyEdge",Vector3(x,.371,0),Vector3(.12,.025,5.05),paint)
-    # Sourced models furnish the room; the architecture is original level geometry.
-    var bench=model("bench")
-    sized(bench,2.45)
-    bench.rotation_degrees.y=90
-    place_on(bench,Vector3(-4.6,0,-1.5),0)
-    var wall=model("toolwall")
-    sized(wall,2.2)
-    wall.rotation_degrees.y=90
-    place_on(wall,Vector3(-5.2,0,-1.5),1.12)
-    for z in [-3.1,1.8]:
-        block("WindowFrame",Vector3(-5.62,2.8,z),Vector3(.08,1.55,2.2),Color("#284e6e"))
-        block("WindowGlass",Vector3(-5.56,2.8,z),Vector3(.03,1.4,2.02),Color("#92ddf0"))
-        block("WindowBar",Vector3(-5.53,2.8,z),Vector3(.04,1.4,.07),Color("#e2eef1"))
+    # Complete authored Tevy building. No handmade walls, boxes or window substitutes.
+    var building=model("workshop")
+    if building==null:
+        return
+    place_on(building,Vector3(3.1,0,0),-.12)
+    for door_name in ["roller_door_L","roller_door_R"]:
+        var door=building.find_child(door_name,true,false) as Node3D
+        if door==null:
+            push_error("Missing workshop door "+door_name)
+            return
+        door.scale.y*=.035
+    # Position the lift in the adjacent service bay, keeping the working wheel accessible.
+    var lift=model("lift")
+    if lift==null: return
+    place_on(lift,Vector3(6.0,0,-1.2),.04)
+    var station=model("bench")
+    if station==null: return
+    place_on(station,Vector3(-2.65,0,-4.25),.04)
+    # Soft, directed interior fill, preserving the actual asset textures.
+    var main_light=DirectionalLight3D.new()
+    add_child(main_light)
+    main_light.rotation_degrees=Vector3(-48,-32,0)
+    main_light.light_energy=.45
+    main_light.shadow_enabled=false
+    spot(Vector3(2.4,3.7,2.1),Color("#f1f7ff"),1.25,9)
+    spot(Vector3(-2.2,3.4,-2.6),Color("#fff1d9"),.95,8)
+    spot(Vector3(5.7,3.5,-.5),Color("#edf7ff"),.9,8)
 
 func _ready() -> void:
     for arg in OS.get_cmdline_user_args():
@@ -149,7 +145,7 @@ func _ready() -> void:
     car=model("car")
     if car==null: return
     sized(car,4.55)
-    place_on(car,Vector3.ZERO,.39)
+    place_on(car,Vector3.ZERO,.12)
     for n in WHEEL_NAMES:
         var w=car.find_child(n,true,false) as Node3D
         if w==null or bounds(w).size.length()<.1:
@@ -183,7 +179,7 @@ func _ready() -> void:
     replacement.global_position=new_tray
     replacement.visible=false
     ratchet=model("ratchet")
-    sized(ratchet,.6)
+    sized(ratchet,.85)
     ratchet.global_position=tool_home
     ratchet.visible=false
     for i in range(5):
@@ -213,13 +209,13 @@ func _ready() -> void:
     if testing: review()
 
 func camera_wide() -> void:
-    cam.position=Vector3(8.3,5.4,7.6)
-    cam.look_at(Vector3(0,.85,0))
-    cam.size=7.0
+    cam.position=Vector3(4.9,3.25,4.65)
+    cam.look_at(Vector3(.55,.95,-.6))
+    cam.size=5.8
 
 func camera_close() -> void:
     # Keep the vehicle wheel, the real tool, and both part trays in frame.
-    cam.position=socket+Vector3(7.1,2.4,.28)
+    cam.position=socket+Vector3(5.3,1.85,.28)
     cam.look_at(socket+Vector3(.45,.0,0))
     cam.size=3.65
 
@@ -228,7 +224,7 @@ func panel_style(bg: Color) -> StyleBoxFlat:
     s.bg_color=bg
     s.set_corner_radius_all(20)
     s.set_border_width_all(2)
-    s.border_color=Color("#75b6d8")
+    s.border_color=Color("#759caa")
     s.content_margin_left=24
     s.content_margin_right=24
     s.content_margin_top=12
@@ -247,7 +243,7 @@ func ui() -> void:
     top.position=Vector2(24,18)
     top.size=Vector2(1232,86)
     top.mouse_filter=Control.MOUSE_FILTER_IGNORE
-    top.add_theme_stylebox_override("panel",panel_style(Color("#193e60")))
+    top.add_theme_stylebox_override("panel",panel_style(Color("#183749")))
     var h=HBoxContainer.new()
     top.add_child(h)
     title=Label.new()
@@ -425,6 +421,12 @@ func require(ok: bool, reason: String) -> bool:
 
 func review() -> void:
     await get_tree().process_frame
+    # Actual exterior establishing image, then restore the interior gameplay camera.
+    cam.position=Vector3(19,12,18)
+    cam.look_at(Vector3(3.1,2.1,0))
+    cam.size=16.5
+    await capture("00-workshop-exterior")
+    camera_wide()
     await capture("01-inspection")
     press(cam.unproject_position(socket))
     if not require(phase==1,"Inspection hit failed"): return
