@@ -14,12 +14,12 @@ void fragment() {
         vec2 edge = min(fract(cell), 1.0-fract(cell));
         float seam = 1.0-smoothstep(0.009,0.025,min(edge.x,edge.y));
         float checker = mod(floor(cell.x)+floor(cell.y),2.0);
-        vec3 tile = mix(vec3(0.36,0.47,0.55),vec3(0.44,0.55,0.63),checker);
+        vec3 tile = mix(vec3(0.48,0.54,0.59),vec3(0.56,0.62,0.66),checker);
         ALBEDO = mix(tile,vec3(0.22,0.30,0.37),seam);
-        ROUGHNESS = 0.48;
+        ROUGHNESS = 0.34;
         METALLIC = 0.06;
     } else {
-        vec3 col = vec3(0.77,0.83,0.86);
+        vec3 col = vec3(0.87,0.89,0.91);
         if (height < 0.85) { col = vec3(0.16,0.31,0.43); }
         else if (height < 1.0) { col = vec3(0.93,0.63,0.10); }
         else if (height < 1.12) { col = vec3(0.17,0.38,0.56); }

@@ -41,7 +41,7 @@ var service_y := 0.0
 var visibility_report: Array[Dictionary] = []
 const VEHICLES = ["car","police","spectral"]
 const VEHICLE_NAMES = ["SPORT COUPE","POLICE CRUISER","SPECTRAL GT"]
-var vehicle_index := 0
+var vehicle_index := 2
 var switch_car: Button
 var guide: MeshInstance3D
 var guide_clock := 0.0
@@ -217,6 +217,30 @@ func prepare_spectral() -> bool:
         print("SPECTRAL WHEEL ",pair[1],": ",moved," original components")
     return true
 
+# Preserve imported textures and mesh detail; tune each material independently.
+func polish_vehicle(root: Node3D) -> void:
+    for entry in root.find_children("*","MeshInstance3D",true,false):
+        var m=entry as MeshInstance3D
+        if m.mesh==null: continue
+        for i in range(m.mesh.get_surface_count()):
+            var original=m.get_active_material(i) as StandardMaterial3D
+            if original==null: continue
+            var finish=original.duplicate() as StandardMaterial3D
+            var tag=(String(m.name)+" "+original.resource_name).to_lower()
+            if "tire" in tag or "tyre" in tag or "rubber" in tag or "sidewall" in tag:
+                finish.roughness=.86
+                finish.metallic=0.0
+            elif "rim" in tag or "spoke" in tag or "brake_disc" in tag:
+                finish.metallic=.72
+                finish.roughness=.31
+            elif "paint" in tag or "body" in tag or "hood" in tag or "fender" in tag:
+                finish.metallic=.36
+                finish.roughness=.24
+                finish.clearcoat_enabled=true
+                finish.clearcoat=.8
+                finish.clearcoat_roughness=.18
+            m.set_surface_override_material(i,finish)
+
 func finish_workshop_surfaces() -> void:
     # Keep the original authored geometry. Replace the dirty industrial finish
     # with clean tiled epoxy, blue lower walls and light enamel panels.
@@ -277,18 +301,32 @@ func room() -> void:
     if station2==null: return
     station2.rotation_degrees.y=90
     place_on(station2,Vector3(-3.5,0,-.7),service_y+.04)
+    # Additional authored equipment, positioned outside the interaction corridor.
+    var spare_station=model("trolley")
+    if spare_station!=null:
+        sized(spare_station,1.15)
+        place_on(spare_station,Vector3(-3.3,0,-2.2),service_y+.04)
+    # Architectural light strips provide a readable workshop silhouette.
+    for z in [-2.4,0.0,2.4]:
+        var lamp=block("WallLight",Vector3(-3.8,service_y+2.75,z),Vector3(.10,.14,1.05),Color("#fff4dc"))
+        var lm=material(Color("#fff4dc"))
+        lm.emission_enabled=true
+        lm.emission=Color("#fff4dc")
+        lm.emission_energy_multiplier=1.1
+        lamp.material_override=lm
     var key=DirectionalLight3D.new()
     add_child(key)
     key.rotation_degrees=Vector3(-48,-32,0)
-    key.light_energy=.85
+    key.light_energy=.72
     key.shadow_enabled=true
     spot(Vector3(2.4,service_y+3.6,2.1),Color("#f1f7ff"),.70,9)
     spot(Vector3(-2.2,service_y+3.4,-2.6),Color("#fff1d9"),.55,8)
+    spot(Vector3(-1.0,service_y+2.8,3.2),Color("#c5e5ff"),.65,7)
 
 func _ready() -> void:
     var prefs=ConfigFile.new()
     if prefs.load("user://carfixivo_vehicle.cfg")==OK:
-        vehicle_index=clampi(int(prefs.get_value("garage","vehicle",0)),0,VEHICLES.size()-1)
+        vehicle_index=clampi(int(prefs.get_value("garage","vehicle",2)),0,VEHICLES.size()-1)
     for arg in OS.get_cmdline_user_args():
         if arg.begins_with("--vehicle="):
             vehicle_index=clampi(int(arg.trim_prefix("--vehicle=")),0,VEHICLES.size()-1)
@@ -301,6 +339,7 @@ func _ready() -> void:
     if vehicle_index==2 and not prepare_spectral():
         get_tree().quit(3)
         return
+    polish_vehicle(car)
     sized(car,4.55)
     place_on(car,Vector3.ZERO,service_y+.24)
     for n in WHEEL_NAMES:
