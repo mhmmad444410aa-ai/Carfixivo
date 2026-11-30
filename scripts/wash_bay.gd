@@ -30,6 +30,10 @@ var clock := 0.0
 var report: Array[Dictionary] = []
 var restart: Button
 var wash_pad: MeshInstance3D
+const PATCH_SHADER = preload("res://assets/materials/wash_surface.gdshader")
+var spray_active := false
+var spray_normal := Vector3.UP
+var splash_drops: Array[MeshInstance3D] = []
 
 func _ready() -> void:
     for arg in OS.get_cmdline_user_args():
@@ -65,33 +69,55 @@ func _ready() -> void:
     for z in range(8):
         bay.block("DrainSlot",Vector3(1.53,bay.service_y+.006,-1.55+z*.56),Vector3(.16,.006,.07),Color("#243f50"))
     home=camera.project_position(Vector2(1100,480),camera.global_position.distance_to(Vector3(0,1,.45))-.75)
-    # Tools are original low-poly physical meshes, independent from the car.
+    # Original model built from curved casing, tapered metal lance, rubber
+    # grip, nozzle collar, trigger and hose connector. No image placeholders.
     gun=Node3D.new()
+    gun.name="PressureWasher"
     add_child(gun)
-    piece(gun,Vector3.ZERO,Vector3(.24,.23,.47),Color("#277fae"))
-    piece(gun,Vector3(0,-.18,.12),Vector3(.17,.32,.16),Color("#28485d"))
-    piece(gun,Vector3(0,.015,-.37),Vector3(.11,.12,.49),Color("#d4e8ed"))
-    piece(gun,Vector3(0,.015,-.62),Vector3(.19,.17,.13),Color("#f6b844"))
-    piece(gun,Vector3(0,-.08,-.05),Vector3(.18,.11,.12),Color("#f6b844"))
+    curved(gun,Vector3(0,.025,.035),Vector3(.26,.24,.49),Color("#1789be"),0.06)
+    curved(gun,Vector3(0,.025,.19),Vector3(.20,.19,.23),Color("#214d68"),0.0)
+    curved(gun,Vector3(0,-.19,.14),Vector3(.16,.37,.19),Color("#263e4b"),0.0)
+    for i in range(5):
+        piece(gun,Vector3(0,-.09-i*.047,.215),Vector3(.17,.018,.033),Color("#4e6471"))
+    tube(gun,Vector3(0,.025,-.29),.064,.055,.39,Color("#c3d6de"),.7)
+    tube(gun,Vector3(0,.025,-.51),.093,.079,.14,Color("#f2b643"),.15)
+    tube(gun,Vector3(0,.025,-.60),.063,.052,.07,Color("#293f4e"),.25)
+    curved(gun,Vector3(0,-.11,-.022),Vector3(.13,.15,.075),Color("#f5c759"),.08)
+    piece(gun,Vector3(0,-.25,-.015),Vector3(.08,.045,.24),Color("#314f60"))
+    var connector=Node3D.new()
+    gun.add_child(connector)
+    connector.position=Vector3(0,-.39,.14)
+    connector.rotation_degrees.x=90
+    tube(connector,Vector3.ZERO,.047,.047,.10,Color("#b1c3ca"),.6)
     sponge=Node3D.new()
+    sponge.name="WashSponge"
     add_child(sponge)
-    piece(sponge,Vector3.ZERO,Vector3(.49,.19,.35),Color("#ffd267"))
-    piece(sponge,Vector3(0,-.10,0),Vector3(.49,.065,.35),Color("#4ba98e"))
-    for i in range(12):
-        var mesh=SphereMesh.new()
-        mesh.radius=.025+float(i%3)*.006
-        mesh.height=mesh.radius*2.0
-        mesh.radial_segments=8
-        mesh.rings=4
+    curved(sponge,Vector3.ZERO,Vector3(.49,.19,.35),Color("#ffd267"),0.0)
+    curved(sponge,Vector3(0,-.075,0),Vector3(.48,.075,.34),Color("#4ba98e"),0.0)
+    # Reuse two meshes/materials instead of allocating per frame.
+    var drop_mesh=SphereMesh.new()
+    drop_mesh.radius=1.0
+    drop_mesh.height=2.0
+    drop_mesh.radial_segments=8
+    drop_mesh.rings=4
+    var water=bay.material(Color("#9eeaff"),0.0,.19)
+    water.shading_mode=BaseMaterial3D.SHADING_MODE_UNSHADED
+    for i in range(36):
         var drop=MeshInstance3D.new()
-        drop.mesh=mesh
-        var m=bay.material(Color("#7cdbf5"),.0,.25)
-        m.shading_mode=BaseMaterial3D.SHADING_MODE_UNSHADED
-        drop.material_override=m
+        drop.mesh=drop_mesh
+        drop.material_override=water
         drop.cast_shadow=GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
         add_child(drop)
         drop.visible=false
         spray_drops.append(drop)
+    for i in range(12):
+        var drop=MeshInstance3D.new()
+        drop.mesh=drop_mesh
+        drop.material_override=water
+        drop.cast_shadow=GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+        add_child(drop)
+        drop.visible=false
+        splash_drops.append(drop)
     create_hud()
     if not setup_surface():
         get_tree().quit(3)
@@ -107,6 +133,32 @@ func piece(parent: Node3D, p: Vector3, size: Vector3, color: Color) -> void:
     obj.material_override=bay.material(color,.08,.42)
     parent.add_child(obj)
     obj.position=p
+
+func curved(parent: Node3D,p: Vector3,dimensions: Vector3,color: Color,metal: float) -> void:
+    var m=MeshInstance3D.new()
+    var mesh=SphereMesh.new()
+    mesh.radius=.5
+    mesh.height=1.0
+    mesh.radial_segments=20
+    mesh.rings=10
+    m.mesh=mesh
+    m.material_override=bay.material(color,metal,.38)
+    parent.add_child(m)
+    m.position=p
+    m.scale=dimensions
+
+func tube(parent: Node3D,p: Vector3,front: float,back: float,length: float,color: Color,metal: float) -> void:
+    var m=MeshInstance3D.new()
+    var mesh=CylinderMesh.new()
+    mesh.top_radius=front
+    mesh.bottom_radius=back
+    mesh.height=length
+    mesh.radial_segments=20
+    m.mesh=mesh
+    m.material_override=bay.material(color,metal,.32)
+    parent.add_child(m)
+    m.position=p
+    m.rotation_degrees.x=-90
 
 func collect_faces() -> void:
     surface_faces.clear()
@@ -136,29 +188,68 @@ func surface_at(p: Vector2) -> Dictionary:
         result={"point":at,"normal":normal}
     return result
 
-func patch(p: Vector3, normal: Vector3, foam: bool, idx: int) -> Node3D:
-    var group=Node3D.new()
-    add_child(group)
-    group.global_position=p+normal*.023
-    group.basis=Basis.looking_at(normal,Vector3.UP if absf(normal.dot(Vector3.UP))<.92 else Vector3.RIGHT)
-    var rng=RandomNumberGenerator.new()
-    rng.seed=1907+idx*37
-    for i in range(7 if foam else 5):
-        var m=MeshInstance3D.new()
-        var sphere=SphereMesh.new()
-        sphere.radius=1
-        sphere.height=2
-        sphere.radial_segments=12
-        sphere.rings=6
-        m.mesh=sphere
-        var tone=Color("#d9f4ff").lerp(Color.WHITE,rng.randf()) if foam else Color("#805027").lerp(Color("#ba8b52"),rng.randf())
-        m.material_override=bay.material(tone,0.0,.76)
-        m.cast_shadow=GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
-        group.add_child(m)
-        m.position=Vector3(rng.randf_range(-.075,.075),rng.randf_range(-.075,.075),0)
-        var r=rng.randf_range(.065,.115)
-        m.scale=Vector3(r,r,.047 if foam else .014)
-    return group
+# Project a small tessellated UV patch onto the real visible car triangles.
+# Invalid samples or steep discontinuities are discarded, preventing floating blobs.
+func conform_mesh(p: Vector3,normal: Vector3) -> ArrayMesh:
+    const N=5
+    var center=camera.unproject_position(p)
+    var verts=PackedVector3Array()
+    var uv=PackedVector2Array()
+    var indices=PackedInt32Array()
+    var valid: Array[bool]=[]
+    for y in range(N):
+        for x in range(N):
+            var tex=Vector2(float(x)/float(N-1),float(y)/float(N-1))
+            var screen=center+(tex-Vector2(.5,.5))*70.0
+            var hit=surface_at(screen)
+            var good=false
+            var point=p
+            if not hit.is_empty():
+                var at: Vector3=hit["point"]
+                var n: Vector3=hit["normal"]
+                good=at.distance_to(p)<.57 and n.dot(normal)>.35
+                if good: point=at+n*.012
+            valid.append(good)
+            verts.append(point)
+            uv.append(tex)
+    for y in range(N-1):
+        for x in range(N-1):
+            var q=y*N+x
+            for tri in [[q,q+1,q+N],[q+1,q+N+1,q+N]]:
+                if valid[tri[0]] and valid[tri[1]] and valid[tri[2]]:
+                    for i in tri: indices.append(i)
+    if indices.is_empty(): return null
+    var arrays=[]
+    arrays.resize(Mesh.ARRAY_MAX)
+    arrays[Mesh.ARRAY_VERTEX]=verts
+    arrays[Mesh.ARRAY_TEX_UV]=uv
+    arrays[Mesh.ARRAY_INDEX]=indices
+    var mesh=ArrayMesh.new()
+    mesh.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES,arrays)
+    return mesh
+
+func patch(mesh: ArrayMesh,foam: bool,idx: int) -> MeshInstance3D:
+    var node=MeshInstance3D.new()
+    node.mesh=mesh
+    var mat=ShaderMaterial.new()
+    mat.shader=PATCH_SHADER
+    mat.set_shader_parameter("foam",foam)
+    mat.set_shader_parameter("seed",float(idx)*.731+1.0)
+    mat.set_shader_parameter("strength",0.0 if foam else 1.0)
+    node.material_override=mat
+    node.cast_shadow=GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+    node.extra_cull_margin=.10
+    add_child(node)
+    return node
+
+func fade_patch(node: MeshInstance3D,value: float) -> void:
+    var mat=node.material_override as ShaderMaterial
+    var old=float(mat.get_shader_parameter("strength"))
+    if value>0.0: node.visible=true
+    var tw=node.create_tween()
+    tw.tween_method(func(v: float): mat.set_shader_parameter("strength",v),old,value,.18)
+    if value<=0.0:
+        tw.tween_callback(func(): node.visible=false)
 
 func setup_surface() -> bool:
     for item in spots:
@@ -177,8 +268,10 @@ func setup_surface() -> bool:
             var pos: Vector3=hit["point"]
             var norm: Vector3=hit["normal"]
             if pos.y<bay.service_y+.25: continue
-            var dirty=patch(pos,norm,false,spots.size()+side*100)
-            var bubbles=patch(pos,norm,true,spots.size()+side*100)
+            var mesh=conform_mesh(pos,norm)
+            if mesh==null: continue
+            var dirty=patch(mesh,false,spots.size()+side*100)
+            var bubbles=patch(mesh,true,spots.size()+side*100)
             bubbles.visible=false
             spots.append({"at":pos,"normal":norm,"mud":dirty,"foam":bubbles,"hit":false})
     if spots.size()<12:
@@ -255,13 +348,16 @@ func refresh() -> void:
     gun.visible=not finished and stage!=1
     sponge.visible=not finished and stage==1
     tool=sponge if stage==1 else gun
-    if not held: tool.global_position=home
+    if not held:
+        tool.global_position=home
+        tool.rotation_degrees=Vector3(-10,-35,0)
     restart.visible=finished
 
 func grab(p: Vector2) -> void:
     if finished: return
     if camera.unproject_position(tool.global_position).distance_to(p)>95: return
     held=true
+    spray_active=false
     cursor=p
     last=p
 
@@ -270,16 +366,19 @@ func stroke(p: Vector2) -> void:
     cursor=p
     var hit=surface_at(p)
     if hit.is_empty():
+        stop_spray()
         tool.global_position=camera.project_position(p,camera.global_position.distance_to(Vector3(0,1,.45))-.85)
         return
     var pos: Vector3=hit["point"]
     var norm: Vector3=hit["normal"]
     water_target=pos
+    spray_normal=norm
+    spray_active=stage!=1
     if stage==1:
         tool.global_position=pos+norm*.11
         tool.basis=Basis.looking_at(norm,Vector3.UP if absf(norm.dot(Vector3.UP))<.92 else Vector3.RIGHT)
     else:
-        tool.global_position=pos+norm*.72+Vector3(0,.22,.12)
+        tool.global_position=pos+norm*1.18+Vector3(0,.25,.12)
         tool.look_at(pos,Vector3.UP)
     for item in spots:
         if item["hit"]: continue
@@ -288,12 +387,12 @@ func stroke(p: Vector2) -> void:
         item["hit"]=true
         visited+=1
         if stage==0:
-            item["mud"].scale=Vector3.ONE*.46
+            fade_patch(item["mud"],.38)
         elif stage==1:
-            item["mud"].visible=false
-            item["foam"].visible=true
+            fade_patch(item["mud"],0.0)
+            fade_patch(item["foam"],1.0)
         else:
-            item["foam"].visible=false
+            fade_patch(item["foam"],0.0)
     if visited==spots.size():
         report.append({"side":side+1,"stage":stage+1,"targets":visited})
         held=false
@@ -309,8 +408,9 @@ func stroke(p: Vector2) -> void:
                 return
         else:
             finished=true
-        for drop in spray_drops: drop.visible=false
+        stop_spray()
     refresh()
+    if spray_active and held: update_spray()
 
 func drag(p: Vector2) -> void:
     if not held: return
@@ -320,21 +420,45 @@ func drag(p: Vector2) -> void:
         stroke(last.lerp(p,float(i)/count))
     last=p
 
+func stop_spray() -> void:
+    spray_active=false
+    for drop in spray_drops: drop.visible=false
+    for drop in splash_drops: drop.visible=false
+
 func drop_tool() -> void:
     held=false
     tool.global_position=home
-    tool.rotation=Vector3.ZERO
-    for drop in spray_drops: drop.visible=false
+    tool.rotation_degrees=Vector3(-10,-35,0)
+    stop_spray()
+
+func update_spray() -> void:
+    if not held or not spray_active or stage==1 or finished: return
+    var nozzle=gun.global_position+gun.global_transform.basis*Vector3(0,.025,-.63)
+    var aim=(water_target-nozzle).normalized()
+    if aim.length_squared()<.01: return
+    var across=aim.cross(Vector3.UP).normalized()
+    if across.length_squared()<.01: across=Vector3.RIGHT
+    var up=across.cross(aim).normalized()
+    for i in range(spray_drops.size()):
+        var t=fmod(clock*7.0+float(i)/float(spray_drops.size()),1.0)
+        var fan=(float(i%9)-4.0)/4.0
+        var spread=across*fan*.20*t+up*sin(float(i)*2.4)*.075*t
+        var d=spray_drops[i]
+        d.visible=true
+        d.global_position=nozzle.lerp(water_target,t)+spread
+        d.basis=Basis.looking_at(aim,Vector3.UP if absf(aim.y)<.93 else Vector3.RIGHT)
+        d.scale=Vector3(.012,.012,.042+float(i%3)*.012)
+    for i in range(splash_drops.size()):
+        var t=fmod(clock*4.0+float(i)/float(splash_drops.size()),1.0)
+        var theta=float(i)*TAU/float(splash_drops.size())
+        var d=splash_drops[i]
+        d.visible=true
+        d.global_position=water_target+spray_normal*(.025+.16*sin(t*PI))+across*cos(theta)*t*.21+up*sin(theta)*t*.15
+        d.scale=Vector3.ONE*(.018*(1.0-t)+.008)
 
 func _process(delta: float) -> void:
     clock+=delta
-    if not held or stage==1 or finished: return
-    var nozzle=gun.global_position-gun.global_transform.basis.z*.61
-    for i in range(spray_drops.size()):
-        var t=fmod(clock*5.5+float(i)/spray_drops.size(),1.0)
-        var d=spray_drops[i]
-        d.visible=true
-        d.global_position=nozzle.lerp(water_target,t)+Vector3(0,sin(t*PI)*.035,cos(float(i)*2.1)*.045*t)
+    if review_dir=="": update_spray()
 
 func _unhandled_input(e: InputEvent) -> void:
     if review_dir!="": return
@@ -368,6 +492,7 @@ func targets(kind: String) -> Array:
 func review() -> void:
     await get_tree().process_frame
     if not await bay.visible_pixels(targets("mud"),1200,"wash_visible_dirt"): return
+    if not await bay.visible_pixels([gun],350,"wash_visible_gun"): return
     await capture("01-dirty")
     # Touching the car without picking up a tool is not a valid wash.
     var p=camera.unproject_position(spots[0]["at"])
@@ -385,8 +510,10 @@ func review() -> void:
                 if not held: break
                 stroke(point)
                 if expected_side==0 and expected_stage==0 and visited==1:
+                    if not await bay.visible_pixels(spray_drops,35,"wash_visible_spray"): return
                     await capture("02-spray")
             drop_tool()
+            await get_tree().create_timer(.25).timeout
             if expected_side==0 and expected_stage==1:
                 if not await bay.visible_pixels(targets("foam"),1400,"wash_visible_foam"): return
                 await capture("03-foam")
@@ -394,6 +521,7 @@ func review() -> void:
                 await capture("04-second-side")
         if expected_side==1:
             if not bay.require(finished,"Both sides did not finish"): return
+    await get_tree().create_timer(.25).timeout
     for item in spots:
         if not bay.require(not item["mud"].visible and not item["foam"].visible,"Dirty patch after completion"): return
     if not bay.require(report.size()==6,"Incomplete six-stage report"): return

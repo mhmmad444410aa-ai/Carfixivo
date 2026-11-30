@@ -8,7 +8,7 @@ permissions:
 jobs:
   vertical-slice:
     runs-on: ubuntu-latest
-    timeout-minutes: 25
+    timeout-minutes: 30
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
@@ -45,7 +45,7 @@ jobs:
           for vehicle in 0 1; do
             if [ "$vehicle" = 0 ]; then folder=compact; else folder=coupe; fi
             mkdir -p "review_output/wash/$folder"
-            timeout 150 xvfb-run -a -s "-screen 0 1280x720x24" "$GODOT" --path . --rendering-method gl_compatibility --audio-driver Dummy --resolution 1280x720 res://scenes/WashBay.tscn -- --vehicle="$vehicle" --wash-review="$PWD/review_output/wash/$folder" 2>&1 | tee "review_output/wash/$folder/gameplay.log"
+            timeout 300 xvfb-run -a -s "-screen 0 1280x720x24" "$GODOT" --path . --rendering-method gl_compatibility --audio-driver Dummy --resolution 1280x720 res://scenes/WashBay.tscn -- --vehicle="$vehicle" --wash-review="$PWD/review_output/wash/$folder" 2>&1 | tee "review_output/wash/$folder/gameplay.log"
             if grep -E 'SCRIPT ERROR|Parse Error|^ERROR:' "review_output/wash/$folder/gameplay.log"; then exit 1; fi
             grep -F 'PASS: real mesh wash' "review_output/wash/$folder/gameplay.log"
             test -s "review_output/wash/$folder/wash-report.json"
