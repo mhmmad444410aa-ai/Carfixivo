@@ -2,7 +2,6 @@ name: Android Preview APK
 on:
   push:
     branches: [main]
-    paths: ["Carfixivo-artwork.zip", "assets/**"]
   workflow_dispatch:
 permissions:
   contents: read
@@ -49,14 +48,21 @@ jobs:
         run: |
           set -euo pipefail
           if [ -f Carfixivo-artwork.zip ]; then unzip -oq Carfixivo-artwork.zip; fi
-          test -s assets/garage.png
+          python3 -m pip install --break-system-packages Pillow==11.3.0
+          python3 tools/prepare_layers.py
+          test -s assets/layered/car.png
+          test -s assets/layered/tyre.png
           test -s assets/icon.png
-          test -s assets/wheel.png
-          for i in 0 1 2 3 4 5; do test -s "assets/paint_$i.png"; done
+          sudo apt-get update -qq
+          sudo apt-get install -y xvfb libgl1-mesa-dri
+          mkdir -p review_output
           GODOT=/tmp/godot/Godot_v4.6-stable_linux.x86_64
           "$GODOT" --headless --path . --editor --import --quit 2>&1 | tee /tmp/import.log
           if grep -E 'SCRIPT ERROR|Parse Error|^ERROR:' /tmp/import.log; then exit 1; fi
           "$GODOT" --headless --path . --script res://tests/check_game.gd
+          xvfb-run -a -s "-screen 0 1280x720x24" "$GODOT" --path . --rendering-method gl_compatibility --audio-driver Dummy --resolution 1280x720 -- --capture="$PWD/review_output" 2>&1 | tee /tmp/render.log
+          if grep -E 'SCRIPT ERROR|Parse Error|^ERROR:' /tmp/render.log; then exit 1; fi
+          for n in home wash wheel paint jobs; do test -s "review_output/$n.png"; done
           mkdir -p build
           export GODOT_ANDROID_KEYSTORE_DEBUG_PATH="$HOME/.android/debug.keystore"
           export GODOT_ANDROID_KEYSTORE_DEBUG_USER=androiddebugkey
@@ -69,6 +75,13 @@ jobs:
           "$ANDROID_HOME/build-tools/35.0.1/aapt" dump badging build/Carfixivo-preview.apk > build/package.txt
           grep -F "package: name='com.mhmmad.carfixivo.preview'" build/package.txt
           (cd build && sha256sum Carfixivo-preview.apk > SHA256SUMS.txt)
+      - name: Upload genuine game screenshots
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: Carfixivo-actual-game-views
+          path: review_output/*.png
+          if-no-files-found: warn
       - name: Preserve diagnostic logs even on failure
         if: always()
         uses: actions/upload-artifact@v4
@@ -77,6 +90,7 @@ jobs:
           path: |
             /tmp/import.log
             /tmp/export.log
+            /tmp/render.log
           if-no-files-found: warn
       - uses: actions/upload-artifact@v4
         with:

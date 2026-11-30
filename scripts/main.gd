@@ -1,302 +1,433 @@
 extends Node2D
-
-const BOARD := Rect2(40, 112, 1200, 472)
-const COLORS := [Color("#e62d32"),Color("#f5a52a"),Color("#8fc73a"),Color("#25a5ea"),Color("#7947d9"),Color("#f15bb5")]
-const INK := Color("#17314f")
-const SAVE_PATH := "user://progress.cfg"
-var images: Dictionary = {}
-var sounds: Dictionary = {}
-var audio: AudioStreamPlayer
-var scene := "home"
-var language := 0
+const State = preload("res://scripts/workshop_state.gd")
+const C = [Color("#e34337"),Color("#f3be3e"),Color("#6acb57"),Color("#32a7e9"),Color("#a260e2"),Color("#ed62af")]
+const CAR_BOX = Rect2(342,190,596,420)
+const HUB = Vector2(585,365)
+const TRAY = Vector2(1015,445)
+const WHEEL_SIZE = Vector2(280,230)
+var job = State.new()
+var textures: Dictionary = {}
+var sound: AudioStreamPlayer
+var sfx: Dictionary = {}
+var screen := "home"
 var coins := 0
-var completed := 0
+var unlocked := 0
+var language := 0
+var colour := 0
 var mission := 0
-var selected_color := 3
-var marks: Array[Vector2] = []
-var bolts: Array[bool] = [false,false,false,false,false]
-var wheel_phase := 0
-var strips: Array[bool] = []
-var finger_down := false
-var dragging_wheel := false
+var tool := 0
+var down := false
 var pointer := Vector2.ZERO
-var sparkles: Array[Dictionary] = []
-var buttons: Array[Dictionary] = []
-var sound_on := true
-
+var last := Vector2.ZERO
+var dragging := false
+var wheel_pos := HUB
+var paint_texture: ImageTexture
+var paint_image: Image
+var source_image: Image
+var mask_image: Image
+var cells: Array[Vector2] = []
+var hitboxes: Array[Dictionary] = []
+var sparks: Array[Dictionary] = []
+var clock := 0.0
+var shift := 0.0
+var reward_wait := 0.0
+var selected_kind := "wash"
+var sound_enabled := true
+var capture_mode := false
 func _ready() -> void:
-    for n in ["garage","wheel","icon","paint_0","paint_1","paint_2","paint_3","paint_4","paint_5"]:
-        images[n] = load("res://assets/" + n + ".png")
-    for n in ["tap","reward","wash"]:
-        sounds[n] = load("res://assets/" + n + ".wav")
-    audio = AudioStreamPlayer.new()
-    add_child(audio)
+    for n in ["car","tyre","hub","foam"]:
+        textures[n] = load("res://assets/layered/"+n+".png")
+    for i in range(6):
+        textures["car_%d"%i] = load("res://assets/layered/car_%d.png"%i)
+        textures["dirt_%d"%i] = load("res://assets/layered/dirt_%d.png"%i)
+    for n in ["garage","wash","wheel","paint"]:
+        textures["bay_"+n] = load("res://assets/layered/bay_"+n+".jpg")
+    for n in ["spray","sponge","wrench","paint","water","play"]:
+        textures["tool_"+n] = load("res://assets/tools/"+n+".svg")
+    for n in ["tap","wash","reward"]:
+        sfx[n] = load("res://assets/"+n+".wav")
+    source_image = textures["car"].get_image()
+    mask_image = source_image.duplicate()
+    sound = AudioStreamPlayer.new()
+    add_child(sound)
     load_progress()
+    for arg in OS.get_cmdline_user_args():
+        if arg.begins_with("--capture="):
+            capture_mode = true
+            capture_all(arg.trim_prefix("--capture="))
     queue_redraw()
-
-func tr3(en: String, ar: String, pt: String) -> String:
+func t(en: String, ar: String, pt: String) -> String:
     return [en,ar,pt][language]
-
-func save_progress() -> void:
-    var cfg := ConfigFile.new()
-    cfg.set_value("game","coins",coins)
-    cfg.set_value("game","completed",completed)
-    cfg.set_value("game","language",language)
-    cfg.set_value("game","sound",sound_on)
-    cfg.save(SAVE_PATH)
-
 func load_progress() -> void:
-    var cfg := ConfigFile.new()
-    if cfg.load(SAVE_PATH) == OK:
-        coins = maxi(0,int(cfg.get_value("game","coins",0)))
-        completed = clampi(int(cfg.get_value("game","completed",0)),0,12)
+    var cfg = ConfigFile.new()
+    if cfg.load("user://layered_progress.cfg") == OK:
+        coins = int(cfg.get_value("game","coins",0))
+        unlocked = clampi(int(cfg.get_value("game","unlocked",0)),0,24)
         language = clampi(int(cfg.get_value("game","language",0)),0,2)
-        sound_on = bool(cfg.get_value("game","sound",true))
-
-func sfx(n: String) -> void:
-    if sound_on and sounds.get(n) != null:
-        audio.stream = sounds[n]
-        audio.play()
-
-func text_at(s: String, center: Vector2, font_size: int, tint: Color = Color.WHITE) -> void:
-    var font := ThemeDB.fallback_font
-    var size := font.get_string_size(s,HORIZONTAL_ALIGNMENT_LEFT,-1,font_size)
-    draw_string(font,center-Vector2(size.x/2.0,-font_size*0.32),s,HORIZONTAL_ALIGNMENT_LEFT,-1,font_size,tint)
-
-func plate(r: Rect2, c: Color, radius: int = 22) -> void:
-    var style := StyleBoxFlat.new()
-    style.bg_color = c
-    style.set_corner_radius_all(radius)
-    style.set_border_width_all(3)
-    style.border_color = c.lightened(0.35)
-    style.shadow_color = Color(0.04,0.11,0.2,0.35)
-    style.shadow_size = 5
-    draw_style_box(style,r)
-
-func button(r: Rect2, label: String, action: String, c: Color = Color("#168cca")) -> void:
-    plate(r,c)
-    text_at(label,r.get_center(),27)
-    buttons.append({"r":r,"action":action})
-
-func img(n: String, r: Rect2) -> void:
-    var t: Texture2D = images.get(n)
-    if t != null:
-        draw_texture_rect(t,r,false)
-
-func header(title: String) -> void:
-    plate(Rect2(30,16,1220,80),INK)
-    text_at(title,Vector2(640,54),38)
-    text_at("★ %d" % coins,Vector2(1118,54),26,Color("#ffdc62"))
-    if scene != "home":
-        button(Rect2(44,25,140,60),tr3("Back","رجوع","Voltar"),"home")
-
-func _draw() -> void:
-    buttons.clear()
-    draw_rect(Rect2(0,0,1280,720),Color("#122e4e"))
-    if scene == "home":
-        header("Carfixivo")
-        img("garage",BOARD)
-        button(Rect2(40,610,288,80),tr3("Play","العب","Jogar"),"jobs",Color("#49a520"))
-        button(Rect2(344,610,288,80),tr3("Wash","غسيل","Lavar"),"wash",Color("#0c9ccf"))
-        button(Rect2(648,610,288,80),tr3("Tyres","إطارات","Pneus"),"wheel",Color("#df8121"))
-        button(Rect2(952,610,288,80),tr3("Paint","طلاء","Pintar"),"paint",Color("#ab45cf"))
-        button(Rect2(48,26,160,60),tr3("Settings","الإعدادات","Opções"),"settings")
-    elif scene == "jobs":
-        header(tr3("Workshop missions","مهام الورشة","Missões"))
-        for i in range(12):
-            var x := 72+(i%4)*292
-            var y := 130+int(i/4)*176
-            var unlocked := i<=completed
-            var kind: String = [tr3("Wash","غسيل","Lavar"),tr3("Tyres","إطارات","Pneus"),tr3("Paint","طلاء","Pintar")][i%3]
-            var label := "%02d · %s" % [i+1,kind] if unlocked else "%02d · 🔒" % (i+1)
-            button(Rect2(x,y,260,140),label,"job_%d"%i if unlocked else "locked",Color("#2c94af") if unlocked else Color("#455b76"))
-            if i<completed:
-                text_at("★★★",Vector2(x+130,y+108),22,Color("#ffdb64"))
-    elif scene == "settings":
-        header(tr3("Settings","الإعدادات","Opções"))
-        button(Rect2(260,185,760,85),"English / العربية / Português","language")
-        button(Rect2(260,300,760,85),tr3("Sound: ","الصوت: ","Som: ")+("ON" if sound_on else "OFF"),"sound")
-        text_at("Offline • No music • Preview",Vector2(640,490),26)
-    elif scene == "wash":
-        header(tr3("Car wash","غسيل السيارة","Lava-carros"))
-        img("garage",BOARD)
-        for p in marks:
-            draw_circle(p+Vector2(3,4),28,Color(0.16,0.09,0.03,0.65))
-            draw_circle(p,25,Color("#986337"))
-            draw_circle(p+Vector2(-12,8),13,Color("#c09355"))
-            draw_circle(p+Vector2(13,-10),11,Color("#7a4b2b"))
-        if finger_down:
-            draw_circle(pointer,40,Color(0.3,0.83,1.0,0.35))
-            for k in range(6):
-                var angle := float(k)*TAU/6.0
-                draw_circle(pointer+Vector2.from_angle(angle)*30,7,Color(0.8,0.95,1.0,0.8))
-        text_at(tr3("Swipe over every dirty spot","امسح بقع الأوساخ","Deslize sobre a sujeira")+"  %d"%marks.size(),Vector2(640,650),30)
-    elif scene == "wheel":
-        header(tr3("Tyre repair","إصلاح الإطار","Troca de pneu"))
-        img("wheel",BOARD)
-        for i in range(5):
-            var p := bolt_pos(i)
-            draw_circle(p,22,Color("#283948") if bolts[i] else Color("#9faebd"))
-            draw_arc(p,19,0,TAU,32,Color("#ffffff"),3,true)
-            if not bolts[i]:
-                text_at("−",p,24,INK)
-        if wheel_phase == 1:
-            draw_arc(Vector2(420,348),68,0,TAU,48,Color("#ffda4a"),8,true)
-            if dragging_wheel:
-                draw_circle(pointer,65,Color("#222c3b"))
-                draw_circle(pointer,36,Color("#9eb5c9"))
-        text_at([tr3("Tap all five bolts","فك البراغي الخمسة","Solte os cinco parafusos"),tr3("Drag tyre to the hub","اسحب الإطار إلى المحور","Arraste o pneu ao eixo"),tr3("Tighten all five bolts","شد البراغي الخمسة","Aperte os cinco parafusos")][wheel_phase],Vector2(640,650),28)
-    elif scene == "paint":
-        header(tr3("Paint studio","استوديو الطلاء","Pintura"))
-        img("garage",BOARD)
-        var t: Texture2D = images.get("paint_%d"%selected_color)
-        if t != null:
-            var size := t.get_size()
-            for i in range(strips.size()):
-                if strips[i]:
-                    var start := 0.265+float(i)*0.39/strips.size()
-                    var width := 0.39/strips.size()
-                    draw_texture_rect_region(t,Rect2(BOARD.position+Vector2(start*BOARD.size.x,0),Vector2(width*BOARD.size.x,BOARD.size.y)),Rect2(Vector2(start*size.x,0),Vector2(width*size.x,size.y)))
-        for i in range(COLORS.size()):
-            button(Rect2(305+i*112,613,92,78),"✓" if i==selected_color else "","color_%d"%i,COLORS[i])
-        text_at(tr3("Choose & swipe","اختر ومرّر","Escolha e pinte"),Vector2(158,649),20)
-    elif scene == "reward":
-        header(tr3("Excellent work!","عمل رائع!","Excelente!"))
-        img("garage",BOARD)
-        plate(Rect2(365,205,550,265),Color("#1d588c"))
-        text_at("★★★",Vector2(640,280),60,Color("#ffdc62"))
-        text_at("+ 25",Vector2(640,355),48)
-        button(Rect2(430,390,420,66),tr3("Next mission","المهمة التالية","Próxima missão"),"jobs",Color("#49a520"))
-    for star in sparkles:
-        draw_circle(star["p"],float(star["life"])*14.0,Color("#fff1a2"))
-
-func _process(delta: float) -> void:
-    if sparkles.is_empty():
+        sound_enabled = bool(cfg.get_value("game","sound",true))
+        colour = clampi(int(cfg.get_value("game","colour",0)),0,5)
+func save_progress() -> void:
+    if capture_mode:
         return
-    for i in range(sparkles.size()-1,-1,-1):
-        sparkles[i]["life"] = float(sparkles[i]["life"])-delta*2.0
-        if sparkles[i]["life"]<=0:
-            sparkles.remove_at(i)
-    queue_redraw()
-
-func bolt_pos(i: int) -> Vector2:
-    return Vector2(420,348)+Vector2.from_angle(float(i)*TAU/5.0)*48.0
-
-func start_job(kind: String, id: int = -1) -> void:
-    scene = kind
-    mission = id
-    finger_down = false
-    dragging_wheel = false
-    marks.clear()
-    strips.clear()
-    bolts.assign([false,false,false,false,false])
-    wheel_phase = 0
-    var difficulty := int(maxi(0,id)/3)
+    var cfg = ConfigFile.new()
+    cfg.set_value("game","coins",coins)
+    cfg.set_value("game","unlocked",unlocked)
+    cfg.set_value("game","language",language)
+    cfg.set_value("game","sound",sound_enabled)
+    cfg.set_value("game","colour",colour)
+    cfg.save("user://layered_progress.cfg")
+func play_sfx(n: String) -> void:
+    if sound_enabled and sfx.has(n):
+        sound.stream = sfx[n]
+        sound.play()
+func label_at(value: String, p: Vector2, size: int, color: Color = Color.WHITE) -> void:
+    var font = ThemeDB.fallback_font
+    var w = font.get_string_size(value,HORIZONTAL_ALIGNMENT_LEFT,-1,size).x
+    draw_string_outline(font,p+Vector2(-w*.5,size*.34),value,HORIZONTAL_ALIGNMENT_LEFT,-1,size,5,Color("#162b40"))
+    draw_string(font,p+Vector2(-w*.5,size*.34),value,HORIZONTAL_ALIGNMENT_LEFT,-1,size,color)
+func panel(r: Rect2, c: Color, radius: int = 22) -> void:
+    var st = StyleBoxFlat.new()
+    st.bg_color = c
+    st.set_corner_radius_all(radius)
+    st.set_border_width_all(3)
+    st.border_color = c.lightened(.35)
+    st.shadow_color = Color(0.03,0.08,0.17,.65)
+    st.shadow_size = 6
+    st.shadow_offset = Vector2(0,5)
+    draw_style_box(st,r)
+func image_at(n: String,r: Rect2,mod: Color = Color.WHITE) -> void:
+    if textures.has(n) and textures[n] != null:
+        draw_texture_rect(textures[n],r,false,mod)
+func btn(r: Rect2,name: String,action: String,c: Color,icon: String = "") -> void:
+    panel(r,c)
+    if icon != "":
+        image_at(icon,Rect2(r.position+Vector2(12,7),Vector2(r.size.y-14,r.size.y-14)))
+        label_at(name,r.get_center()+Vector2(r.size.y*.38,0),25)
+    else:
+        label_at(name,r.get_center(),27)
+    hitboxes.append({"r":r,"a":action})
+func bar() -> void:
+    panel(Rect2(20,14,1240,78),Color("#163b5e"))
+    if screen != "home":
+        btn(Rect2(32,25,120,54),t("Back","رجوع","Voltar"),"home",Color("#db772c"))
+    var titles = {"home":"CARFIXIVO","wash":t("CAR WASH","غسيل السيارة","LAVA-CARROS"),"wheel":t("TYRE SHOP","إصلاح الإطارات","PNEUS"),"paint":t("PAINT STUDIO","استوديو الطلاء","PINTURA"),"jobs":t("WORKSHOP MAP","خريطة الورشة","OFICINA"),"settings":t("SETTINGS","الإعدادات","OPÇÕES"),"reward":t("GREAT WORK!","عمل رائع!","PARABÉNS!")}
+    label_at(titles.get(screen,"CARFIXIVO"),Vector2(640,54),38)
+    panel(Rect2(1034,25,210,54),Color("#244c75"))
+    label_at("★  %d"%coins,Vector2(1140,52),30,Color("#ffdf70"))
+func car_rect() -> Rect2:
+    return Rect2(CAR_BOX.position+Vector2(0,shift),CAR_BOX.size)
+func car_alpha(p: Vector2) -> bool:
+    var r = car_rect()
+    if not r.has_point(p):
+        return false
+    var u = (p-r.position)/r.size
+    var x = clampi(int(u.x*source_image.get_width()),0,source_image.get_width()-1)
+    var y = clampi(int(u.y*source_image.get_height()),0,source_image.get_height()-1)
+    return source_image.get_pixel(x,y).a > .7
+func paintable(p: Vector2) -> bool:
+    if not car_alpha(p):
+        return false
+    var u = (p-car_rect().position)/car_rect().size
+    var q = source_image.get_pixel(clampi(int(u.x*source_image.get_width()),0,source_image.get_width()-1),clampi(int(u.y*source_image.get_height()),0,source_image.get_height()-1))
+    return q.r > q.g*1.35 and q.r > q.b*1.15 and q.s>.37 and (q.h<.065 or q.h>.94)
+func start_job(kind: String, idx: int = -1) -> void:
+    screen = kind
+    selected_kind = kind
+    mission = idx
+    tool = 0
+    down = false
+    dragging = false
+    shift = 0.0
+    reward_wait = 0.0
+    sparks.clear()
+    wheel_pos = HUB
+    cells.clear()
     if kind == "wash":
-        for i in range(6+int(difficulty)*2):
-            marks.append(Vector2(410+(i%4)*105,270+int(i/4)*86))
+        var candidates: Array[Vector2] = []
+        for y in range(255,570,55):
+            for x in range(410,900,62):
+                var p = Vector2(x,y)
+                if car_alpha(p) and paintable(p):
+                    candidates.append(p)
+        job.reset(kind,candidates.size())
+        job.marks.assign(candidates)
     elif kind == "paint":
-        for i in range(6+int(difficulty)):
-            strips.append(false)
+        for y in range(210,610,29):
+            for x in range(342,938,29):
+                var p = Vector2(x,y)
+                if paintable(p):
+                    cells.append(p)
+        job.reset(kind,cells.size())
+        paint_image = source_image.duplicate()
+        paint_texture = ImageTexture.create_from_image(paint_image)
+    else:
+        job.reset(kind)
     queue_redraw()
-
-func finish_job() -> void:
-    if scene == "reward":
+func bolt_pos(i: int) -> Vector2:
+    return HUB+Vector2.from_angle(i*TAU/5.0-PI/2)*55
+func _draw() -> void:
+    hitboxes.clear()
+    var bay = screen if screen in ["wash","wheel","paint"] else "garage"
+    image_at("bay_"+bay,Rect2(0,0,1280,720))
+    if screen == "home":
+        image_at("car_%d"%colour,car_rect())
+        btn(Rect2(30,610,290,85),t("PLAY","العب","JOGAR"),"jobs",Color("#4cab2f"),"tool_play")
+        btn(Rect2(340,610,290,85),t("WASH","غسيل","LAVAR"),"wash",Color("#168fc2"),"tool_spray")
+        btn(Rect2(650,610,290,85),t("TYRES","إطارات","PNEUS"),"wheel",Color("#d68025"),"tool_wrench")
+        btn(Rect2(960,610,290,85),t("PAINT","طلاء","PINTAR"),"paint",Color("#a049c7"),"tool_paint")
+        btn(Rect2(34,110,180,56),t("Settings","الإعدادات","Opções"),"settings",Color("#24577a"))
+    elif screen == "jobs":
+        panel(Rect2(68,112,1144,578),Color("#173c60"))
+        for i in range(24):
+            var r = Rect2(87+(i%6)*184,132+int(i/6)*137,167,119)
+            var open = i<=unlocked
+            var kind = ["spray","wrench","paint"][i%3]
+            btn(r,("%02d"% (i+1)) if open else "🔒","job_%d"%i if open else "locked",Color("#237bb6") if open else Color("#46566b"),"tool_"+kind if open else "")
+            if i<unlocked:
+                label_at("★",r.get_center()+Vector2(42,35),24,Color("#ffdb62"))
+    elif screen == "settings":
+        panel(Rect2(260,155,760,430),Color("#193d5c"))
+        btn(Rect2(305,210,670,85),["English","العربية","Português"][language],"language",Color("#297fa8"))
+        btn(Rect2(305,323,670,85),t("Sound","الصوت","Som")+(" ✓" if sound_enabled else " ✕"),"sound",Color("#297fa8"))
+        label_at(t("Offline • Sound effects only","بدون إنترنت • مؤثرات فقط","Offline • Efeitos sonoros"),Vector2(640,490),26)
+    elif screen == "wash":
+        image_at("car_0",car_rect())
+        for i in range(job.marks.size()):
+            var p = job.marks[i]
+            var cleaned = job.cleaned[i]
+            if job.phase == 0 and not cleaned:
+                image_at("dirt_%d"%(i%6),Rect2(p-Vector2(43,43),Vector2(86,86)))
+            elif job.phase == 1:
+                image_at("foam" if cleaned else "dirt_%d"%(i%6),Rect2(p-Vector2(42,42),Vector2(84,84)))
+            elif job.phase == 2 and not cleaned:
+                image_at("foam",Rect2(p-Vector2(42,42),Vector2(84,84)))
+        var instructions = [t("1. Rinse the mud","١. اشطف الطين","1. Enxágue"),t("2. Scrub with sponge","٢. افرك بالإسفنجة","2. Esfregue"),t("3. Rinse off foam","٣. أزل الرغوة","3. Retire a espuma")]
+        hint(instructions[mini(job.phase,2)])
+        for i in range(3):
+            var n = ["spray","sponge","water"][i]
+            var r = Rect2(1057,190+i*127,146,112)
+            btn(r,"", "tool_%d"%i,Color("#2f9dd0") if tool==i else Color("#294960"),"tool_"+n)
+            if job.phase==i: draw_circle(r.position+Vector2(125,18),9,Color("#7fe65a"))
+        if down:
+            var n = ["spray","sponge","water"][tool]
+            image_at("tool_"+n,Rect2(pointer+Vector2(10,0),Vector2(122,122)))
+            if tool!=1:
+                for i in range(8):
+                    var pos = pointer+Vector2(sin(clock*16+i)*38,cos(clock*19+i)*36)
+                    draw_circle(pos,4+float(i%3),Color(.60,.91,1,.76))
+        progress()
+    elif screen == "wheel":
+        image_at("car_0",Rect2(160,155,520,365),Color(.60,.64,.7,1))
+        panel(Rect2(393,178,390,390),Color("#25445a"),35)
+        image_at("hub",Rect2(HUB-Vector2(139,139),Vector2(278,278)))
+        if job.tyre_installed:
+            image_at("tyre",Rect2((wheel_pos if dragging else HUB)-WHEEL_SIZE*.5,WHEEL_SIZE))
+        elif dragging:
+            image_at("tyre",Rect2(wheel_pos-WHEEL_SIZE*.5,WHEEL_SIZE))
+        else:
+            image_at("tyre",Rect2(TRAY-WHEEL_SIZE*.5,WHEEL_SIZE))
+        if job.phase in [0,3]:
+            for i in range(5):
+                var p = bolt_pos(i)
+                if not job.bolts[i]:
+                    var hex = PackedVector2Array()
+                    for j in range(6):
+                        hex.append(p+Vector2.from_angle(j*TAU/6)*14)
+                    draw_colored_polygon(hex,Color("#d1dae3"))
+                    draw_arc(p,14,0,TAU,20,Color("#536b80"),4,true)
+            if down:
+                image_at("tool_wrench",Rect2(pointer+Vector2(-16,0),Vector2(105,105)))
+        var texts = [t("Unscrew the five bolts","فك البراغي الخمسة","Solte os parafusos"),t("Drag old tyre to the tray","اسحب الإطار إلى الحامل","Retire o pneu"),t("Drag tyre onto the hub","ركّب الإطار على المحور","Encaixe o pneu"),t("Tighten the five bolts","شد البراغي الخمسة","Aperte os parafusos")]
+        hint(texts[mini(job.phase,3)])
+        if job.phase in [1,2]:
+            draw_arc(TRAY if job.phase==1 else HUB,140,0,TAU,80,Color("#ffe36c"),7,true)
+        progress()
+    elif screen == "paint":
+        if paint_texture != null:
+            draw_texture_rect(paint_texture,car_rect(),false)
+        for i in range(6):
+            var r = Rect2(328+i*104,621,90,74)
+            btn(r,"✓" if colour==i else "","color_%d"%i,C[i])
+        hint(t("Choose a colour and spray the body","اختر لونًا ورش هيكل السيارة","Escolha a cor e pinte"))
+        if down:
+            image_at("tool_paint",Rect2(pointer+Vector2(4,4),Vector2(115,115)))
+            for i in range(9):
+                draw_circle(pointer+Vector2.from_angle(clock*8+i*2.4)*float(10+i*3),5,Color(C[colour],.55))
+        progress()
+    elif screen == "reward":
+        image_at("car_%d"%colour,car_rect())
+        panel(Rect2(342,177,596,375),Color("#224d79"),32)
+        label_at("★ ★ ★",Vector2(640,260),70,Color("#ffdb68"))
+        label_at("+ 25",Vector2(640,355),54,Color("#f8e3a0"))
+        btn(Rect2(425,432,430,78),t("Next job","المهمة التالية","Próxima"),"jobs",Color("#48a335"),"tool_play")
+    bar()
+    for s in sparks:
+        var p = s["p"]
+        var age = float(s["age"])
+        var q = p+Vector2(s["vx"]*age,-age*70)
+        draw_circle(q,maxf(1,8*(1-age)),Color(1,.86,.32,1-age))
+func hint(value: String) -> void:
+    panel(Rect2(280,108,720,65),Color("#1f4569"))
+    label_at(value,Vector2(640,141),27)
+func progress() -> void:
+    var r = Rect2(32,568,250,28)
+    panel(r,Color("#27445c"),14)
+    if job.progress()>0:
+        panel(Rect2(r.position,Vector2(r.size.x*job.progress(),r.size.y)),Color("#60c54c"),14)
+    label_at("%d%%"%roundi(job.progress()*100),Vector2(157,582),18)
+func burst(p: Vector2) -> void:
+    for i in range(5):
+        sparks.append({"p":p,"age":0.0,"vx":float(i-2)*48})
+func finish() -> void:
+    if screen=="reward" or reward_wait>0:
         return
-    coins += 25
-    if mission == completed:
-        completed = mini(12,completed+1)
-    scene = "reward"
-    finger_down = false
-    dragging_wheel = false
-    save_progress()
-    sfx("reward")
+    reward_wait = .55
+    down = false
+    dragging = false
+    burst(Vector2(640,390))
+    play_sfx("reward")
+func _process(delta: float) -> void:
+    clock += delta
+    if screen=="home" or screen=="reward":
+        shift = sin(clock*2.1)*3.0
+    else:
+        shift = 0.0
+    for i in range(sparks.size()-1,-1,-1):
+        sparks[i]["age"] += delta
+        if sparks[i]["age"]>=1:
+            sparks.remove_at(i)
+    if reward_wait>0:
+        reward_wait -= delta
+        if reward_wait<=0:
+            coins += 25
+            if mission==unlocked: unlocked=mini(24,unlocked+1)
+            screen="reward"
+            save_progress()
     queue_redraw()
-
+func paint_brush(p: Vector2) -> void:
+    if not paintable(p):
+        return
+    var changed = false
+    for i in range(cells.size()):
+        if p.distance_to(cells[i])<52 and job.paint_hit(i):
+            changed = true
+    if not changed:
+        return
+    var u = (p-car_rect().position)/car_rect().size
+    var center = Vector2(u.x*source_image.get_width(),u.y*source_image.get_height())
+    var radius = 44
+    for y in range(maxi(0,int(center.y)-radius),mini(source_image.get_height(),int(center.y)+radius)):
+        for x in range(maxi(0,int(center.x)-radius),mini(source_image.get_width(),int(center.x)+radius)):
+            if Vector2(x,y).distance_to(center)>radius: continue
+            var old = source_image.get_pixel(x,y)
+            if old.a>.5 and old.r>old.g*1.35 and old.r>old.b*1.15 and old.s>.37 and (old.h<.065 or old.h>.94):
+                paint_image.set_pixel(x,y,Color.from_hsv(C[colour].h,old.s,old.v,old.a))
+    paint_texture.update(paint_image)
+    burst(p)
+    if job.done: finish()
+func work(p: Vector2) -> void:
+    if reward_wait>0 or job.done: return
+    if screen=="wash":
+        if not car_alpha(p): return
+        var old_phase = job.phase
+        for i in range(job.marks.size()):
+            if p.distance_to(job.marks[i])<50 and job.wash_hit(i,tool):
+                burst(job.marks[i])
+                play_sfx("wash")
+                if old_phase!=job.phase: break
+        if job.done: finish()
+    elif screen=="paint":
+        paint_brush(p)
+    elif screen=="wheel":
+        if dragging:
+            wheel_pos=p
+        elif job.phase in [0,3]:
+            for i in range(5):
+                if p.distance_to(bolt_pos(i))<24 and job.bolt_hit(i):
+                    burst(bolt_pos(i))
+                    play_sfx("tap")
+                    break
+            if job.done: finish()
 func action(a: String) -> void:
-    sfx("tap")
+    play_sfx("tap")
     if a.begins_with("job_"):
-        var id := int(a.trim_prefix("job_"))
-        if id<=completed:
-            start_job(["wash","wheel","paint"][id%3],id)
+        var id = int(a.trim_prefix("job_"))
+        if id<=unlocked: start_job(["wash","wheel","paint"][id%3],id)
+    elif a.begins_with("tool_"):
+        tool=int(a.trim_prefix("tool_"))
     elif a.begins_with("color_"):
-        selected_color = int(a.trim_prefix("color_"))
-        strips.fill(false)
+        colour=int(a.trim_prefix("color_"))
+        if screen=="paint":
+            paint_image=source_image.duplicate()
+            paint_texture.update(paint_image)
+            job.paint_cells.fill(false)
     elif a in ["wash","wheel","paint"]:
         start_job(a)
-    elif a == "language":
-        language = (language+1)%3
+    elif a=="language":
+        language=(language+1)%3
         save_progress()
-    elif a == "sound":
-        sound_on = not sound_on
+    elif a=="sound":
+        sound_enabled=not sound_enabled
         save_progress()
-    elif a != "locked":
-        scene = a
-    queue_redraw()
-
-func interact(p: Vector2) -> void:
-    if scene == "wash":
-        for i in range(marks.size()-1,-1,-1):
-            if marks[i].distance_to(p)<52:
-                sparkles.append({"p":marks[i],"life":1.0})
-                marks.remove_at(i)
-                sfx("wash")
-        if marks.is_empty():
-            finish_job()
-    elif scene == "paint" and p.y>220 and p.y<545 and p.x>358 and p.x<828:
-        var i := clampi(int((p.x-358)/470*strips.size()),0,strips.size()-1)
-        if not strips[i]:
-            strips[i] = true
-            sparkles.append({"p":p,"life":1.0})
-        if not strips.has(false):
-            finish_job()
-    queue_redraw()
-
+    elif a!="locked":
+        screen=a
+        down=false
+        dragging=false
+        reward_wait=0
 func press(p: Vector2) -> void:
-    pointer = p
-    for b in buttons:
+    pointer=p
+    last=p
+    for b in hitboxes:
         if b["r"].has_point(p):
-            action(b["action"])
+            action(b["a"])
             return
-    finger_down = true
-    if scene == "wheel":
-        if wheel_phase == 1 and p.x>650 and BOARD.has_point(p):
-            dragging_wheel = true
-        elif wheel_phase != 1:
-            for i in range(5):
-                if bolt_pos(i).distance_to(p)<27:
-                    bolts[i] = true
-                    sfx("tap")
-            if not bolts.has(false):
-                if wheel_phase == 0:
-                    wheel_phase = 1
-                else:
-                    finish_job()
-    else:
-        interact(p)
-    queue_redraw()
-
+    if reward_wait>0: return
+    down=true
+    if screen=="wheel":
+        if job.phase==1 and p.distance_to(HUB)<150:
+            dragging=true
+        elif job.phase==2 and p.distance_to(TRAY)<150:
+            dragging=true
+    work(p)
+func move(p: Vector2) -> void:
+    pointer=p
+    if not down: return
+    var steps = maxi(1,ceili(last.distance_to(p)/19))
+    for i in range(1,steps+1):
+        work(last.lerp(p,float(i)/steps))
+    last=p
 func release(p: Vector2) -> void:
-    if scene == "wheel" and wheel_phase == 1 and dragging_wheel and p.distance_to(Vector2(420,348))<110:
-        wheel_phase = 2
-        bolts.fill(false)
-        sfx("tap")
-    finger_down = false
-    dragging_wheel = false
-    queue_redraw()
-
-func _input(event: InputEvent) -> void:
-    if event is InputEventMouseButton and event.button_index == MOUSE_BUTTON_LEFT:
-        if event.pressed:
-            press(get_global_mouse_position())
-        else:
-            release(get_global_mouse_position())
-    elif event is InputEventMouseMotion and finger_down:
-        var end := get_global_mouse_position()
-        var start := pointer
-        pointer = end
-        var steps := maxi(1,ceili(start.distance_to(end)/22.0))
-        for i in range(1,steps+1):
-            if scene in ["wash","paint"]:
-                interact(start.lerp(end,float(i)/steps))
+    if dragging and screen=="wheel":
+        if job.phase==1 and p.distance_to(TRAY)<145:
+            job.remove_tyre()
+            burst(TRAY)
+        elif job.phase==2 and p.distance_to(HUB)<145:
+            job.install_tyre()
+            burst(HUB)
+        wheel_pos=HUB if job.tyre_installed else TRAY
+    dragging=false
+    down=false
+func _input(e: InputEvent) -> void:
+    if e is InputEventScreenTouch and e.index==0:
+        if e.pressed: press(e.position)
+        else: release(e.position)
+    elif e is InputEventScreenDrag and e.index==0:
+        move(e.position)
+    elif e is InputEventMouseButton and e.button_index==MOUSE_BUTTON_LEFT:
+        if e.pressed: press(e.position)
+        else: release(e.position)
+    elif e is InputEventMouseMotion:
+        move(e.position)
+func capture_all(dir: String) -> void:
+    await get_tree().process_frame
+    for n in ["home","wash","wheel","paint","jobs"]:
+        if n in ["wash","wheel","paint"]: start_job(n)
+        else: screen=n
         queue_redraw()
+        await get_tree().create_timer(.3).timeout
+        await RenderingServer.frame_post_draw
+        var error = get_viewport().get_texture().get_image().save_png(dir+"/"+n+".png")
+        if error!=OK:
+            get_tree().quit(6)
+            return
+    get_tree().quit()
