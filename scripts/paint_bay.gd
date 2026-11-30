@@ -45,6 +45,14 @@ var particle_mat: StandardMaterial3D
 var spray_on=false
 var impact=Vector3.ZERO
 var elapsed=0.0
+const COAT_RATE=3.0
+const PAINT_TICK=.05
+var paint_elapsed=0.0
+var accumulator=0.0
+var paint_allowed=false
+var paint_started=false
+var spray_audio: AudioStreamPlayer
+var paint_sample=Vector3.ZERO
 var report: Array[Dictionary]=[]
 var protected_nodes: Array[Node]=[]
 var protected_materials: Array[Material]=[]
@@ -100,6 +108,7 @@ func _ready() -> void:
         return
     build_booth()
     build_tool()
+    build_audio()
     create_hud()
     collect_faces()
     if not build_targets():
@@ -375,7 +384,40 @@ func count_covered() -> int:
         if covered(p): n+=1
     return n
 
-func stamp(p: Vector3) -> void:
+# Original looped air-spray sound. No external samples or music.
+func build_audio() -> void:
+    const RATE=22050
+    const COUNT=44100
+    var rng=RandomNumberGenerator.new()
+    rng.seed=39041
+    var bytes=PackedByteArray()
+    bytes.resize(COUNT*2)
+    var filtered=0.0
+    var previous=0.0
+    for i in range(COUNT):
+        var raw=rng.randf_range(-1.0,1.0)
+        filtered=lerpf(filtered,raw,.16)
+        var high=raw-previous
+        previous=raw
+        var t=float(i)/float(RATE)
+        var envelope=.78+.10*sin(TAU*3.0*t)+.06*sin(TAU*11.0*t)
+        var edge=minf(1.0,minf(float(i),float(COUNT-1-i))/150.0)
+        var value=clampf((filtered*.55+high*.21)*envelope*edge,-.95,.95)
+        bytes.encode_s16(i*2,roundi(value*32767.0))
+    var stream=AudioStreamWAV.new()
+    stream.format=AudioStreamWAV.FORMAT_16_BITS
+    stream.mix_rate=RATE
+    stream.stereo=false
+    stream.data=bytes
+    stream.loop_mode=AudioStreamWAV.LOOP_FORWARD
+    stream.loop_begin=0
+    stream.loop_end=COUNT
+    spray_audio=AudioStreamPlayer.new()
+    spray_audio.stream=stream
+    spray_audio.volume_db=-13.0
+    add_child(spray_audio)
+
+func stamp(p: Vector3,seconds: float) -> void:
     var uv=local_uv(p)
     var center=uv*float(RES-1)
     var rx=maxi(3,roundi(.27/maxf(.1,bounds.size.z)*RES))
@@ -385,7 +427,7 @@ func stamp(p: Vector3) -> void:
         for x in range(maxi(0,int(center.x)-rx),mini(RES,int(center.x)+rx+1)):
             var d=Vector2((float(x)-center.x)/rx,(float(y)-center.y)/ry).length()
             var amount=1.0-smoothstep(.57,1.0,d)
-            var value=maxf(im.get_pixel(x,y).r,amount)
+            var value=minf(1.0,im.get_pixel(x,y).r+amount*seconds*COAT_RATE)
             im.set_pixel(x,y,Color(value,value,value,1))
     maps[side].update(im)
 
@@ -463,13 +505,13 @@ func create_hud() -> void:
     replay.visible=false
 
 func choose_finish(i: int) -> void:
-    if completed or pass_index>0 or count_covered()>0: return
+    if completed or pass_index>0 or paint_started: return
     finish_type=i
     for mat in materials: mat.set_shader_parameter("finish_type",i)
     refresh()
 
 func choose_color(i: int) -> void:
-    if completed or pass_index>0 or count_covered()>0: return
+    if completed or pass_index>0 or paint_started: return
     selected=i
     for mat in materials: mat.set_shader_parameter("paint_color",COLORS[i])
     (fan.material_override as ShaderMaterial).set_shader_parameter("paint_color",COLORS[i])
@@ -485,7 +527,7 @@ func refresh() -> void:
         b.add_theme_stylebox_override("normal",style)
         b.add_theme_stylebox_override("disabled",style)
         b.add_theme_color_override("font_disabled_color",Color.WHITE)
-        b.disabled=completed or pass_index>0 or count_covered()>0
+        b.disabled=completed or pass_index>0 or paint_started
     if completed:
         status.text="PAINT COMPLETE" if saved_ok else "PAINT NOT SAVED"
         instruction.text="Your new colour is saved!" if saved_ok else "Could not save colour. Try again."
@@ -498,12 +540,13 @@ func refresh() -> void:
     progress.value=pass_index+float(count)/maxi(1,targets.size())
     for i in range(swatches.size()):
         swatches[i].text="✓" if i==selected else ""
-        swatches[i].disabled=pass_index>0 or count>0
+        swatches[i].disabled=completed or pass_index>0 or paint_started
 
 func grab(p: Vector2) -> void:
     if selected<0 or completed: return
     if cam.unproject_position(gun.global_position).distance_to(p)>100: return
     held=true
+    accumulator=0.0
     last=p
 
 func stroke(p: Vector2) -> void:
@@ -522,10 +565,22 @@ func stroke(p: Vector2) -> void:
     gun.look_at(at,Vector3.UP)
     impact=at
     spray_on=true
+    if not spray_audio.playing: spray_audio.play()
     update_spray()
-    # Rays that hit glass, lights, wheels or unpainted trim do not stamp.
-    if hit["paint"] and local_side(at)==side:
-        stamp(at)
+    # Aiming only updates the hit. Coating depends on elapsed time, not
+    # pointer event frequency. Protected surfaces never receive a stamp.
+    paint_allowed=hit["paint"] and local_side(at)==side
+    paint_sample=at
+
+func coverage_at(p: Vector3) -> float:
+    var uv=local_uv(p)
+    return coverage[side].get_pixel(clampi(roundi(uv.x*(RES-1)),0,RES-1),clampi(roundi(uv.y*(RES-1)),0,RES-1)).r
+
+func advance_paint(seconds: float) -> void:
+    if not held or completed or not spray_on or not paint_allowed or seconds<=0.0: return
+    paint_started=true
+    paint_elapsed+=seconds
+    stamp(paint_sample,seconds)
     var count=count_covered()
     if count==targets.size() and count>0:
         report.append({"side":side,"targets":count,"pass":pass_index+1})
@@ -551,6 +606,9 @@ func stroke(p: Vector2) -> void:
 
 func stop_spray() -> void:
     spray_on=false
+    paint_allowed=false
+    accumulator=0.0
+    if spray_audio!=null: spray_audio.stop()
     fan.visible=false
     for n in particles: n.visible=false
     for n in impact_drops: n.visible=false
@@ -597,7 +655,18 @@ func update_spray() -> void:
 
 func _process(delta: float) -> void:
     elapsed+=delta
-    if review_dir=="": update_spray()
+    if review_dir=="":
+        update_spray()
+        if held and spray_on:
+            accumulator+=minf(delta,.15)
+            while accumulator>=PAINT_TICK and held and spray_on:
+                accumulator-=PAINT_TICK
+                advance_paint(PAINT_TICK)
+
+func _notification(what: int) -> void:
+    if what==NOTIFICATION_APPLICATION_FOCUS_OUT and spray_audio!=null:
+        release_tool()
+        finger=-1
 
 func _unhandled_input(e: InputEvent) -> void:
     if review_dir!="": return
@@ -644,6 +713,18 @@ func review() -> void:
         for point in points:
             if not held: break
             stroke(point)
+            if pass_no==0 and not captured:
+                if not bay.require(spray_audio.playing,"Spray audio did not start"): return
+                var sample=paint_sample
+                var before=coverage_at(sample)
+                advance_paint(.05)
+                var first=coverage_at(sample)
+                if not bay.require(first>before and first<.65,"Instant coating or no time accumulation"): return
+                advance_paint(.10)
+                if not bay.require(coverage_at(sample)>first,"Longer spray did not increase coat"): return
+            for tick in range(7):
+                if not held: break
+                advance_paint(PAINT_TICK)
             if pass_no==0 and not captured and held and count_covered()>0:
                 if not await bay.visible_pixels([coat],100,"paint_partial_coat"): return
                 if not await bay.visible_pixels([fan],180,"paint_visible_spray"): return
@@ -652,6 +733,7 @@ func review() -> void:
                 await capture("02-spray")
                 captured=true
         release_tool()
+        if not bay.require(not spray_audio.playing,"Spray audio did not stop"): return
         if pass_no==0:
             if not bay.require(pass_index==1,"First side not completed"): return
             await capture("03-second-side")
@@ -663,7 +745,7 @@ func review() -> void:
     if not await bay.visible_pixels([coat],5000,"paint_final_coat"): return
     await capture("04-finished")
     var f=FileAccess.open(review_dir+"/paint-report.json",FileAccess.WRITE)
-    f.store_string(JSON.stringify({"sides":report,"protected_parts":protected_nodes.size(),"colour":COLORS[selected].to_html(),"finish":STORE.FINISHES[finish_type],"palette_combinations_checked":32,"saved":saved_ok,"visibility":bay.visibility_report},"  "))
+    f.store_string(JSON.stringify({"sides":report,"protected_parts":protected_nodes.size(),"colour":COLORS[selected].to_html(),"finish":STORE.FINISHES[finish_type],"palette_combinations_checked":32,"spray_seconds":paint_elapsed,"audio_start_stop_test":true,"saved":saved_ok,"visibility":bay.visibility_report},"  "))
     f.close()
     print("PASS: selective progressive paint, real spray, both sides and protected parts")
     get_tree().quit()
