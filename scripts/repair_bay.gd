@@ -39,6 +39,14 @@ var full_shell: Node3D
 var cut_shell: Node3D
 var service_y := 0.0
 var visibility_report: Array[Dictionary] = []
+const VEHICLES = ["car","police"]
+const VEHICLE_NAMES = ["SPORT COUPE","POLICE CRUISER"]
+var vehicle_index := 0
+var switch_car: Button
+var guide: MeshInstance3D
+var guide_clock := 0.0
+var step_dots: Array[Label] = []
+var step_title: Label
 
 func material(c: Color, metallic: float = 0.0, roughness: float = .6) -> StandardMaterial3D:
     var m = StandardMaterial3D.new()
@@ -180,7 +188,7 @@ func room() -> void:
     e.background_color=Color("#a3d1e1")
     e.ambient_light_source=Environment.AMBIENT_SOURCE_COLOR
     e.ambient_light_color=Color("#f5f5ef")
-    e.ambient_light_energy=.8
+    e.ambient_light_energy=.56
     e.tonemap_mode=Environment.TONE_MAPPER_FILMIC
     env.environment=e
     add_child(env)
@@ -200,7 +208,7 @@ func room() -> void:
     full_shell.visible=false
     # A clean service platform bridges the inspection pit. Keep all working
     # surfaces below the car and leave the right side open for the camera.
-    block("PitBridge",Vector3(0,service_y+.10,0),Vector3(3.7,.20,5.35),Color("#337b94"))
+    block("PitBridge",Vector3(0,service_y+.10,0),Vector3(3.7,.20,5.35),Color("#354f63"))
     for x in [-1.74,1.74]:
         block("PlatformSafetyEdge",Vector3(x,service_y+.21,0),Vector3(.09,.018,5.1),Color("#efbd3f"))
     var lift=model("lift")
@@ -212,18 +220,23 @@ func room() -> void:
     var key=DirectionalLight3D.new()
     add_child(key)
     key.rotation_degrees=Vector3(-48,-32,0)
-    key.light_energy=.9
+    key.light_energy=.72
     key.shadow_enabled=true
-    spot(Vector3(2.4,service_y+3.6,2.1),Color("#f1f7ff"),1.25,9)
-    spot(Vector3(-2.2,service_y+3.4,-2.6),Color("#fff1d9"),.95,8)
+    spot(Vector3(2.4,service_y+3.6,2.1),Color("#f1f7ff"),.70,9)
+    spot(Vector3(-2.2,service_y+3.4,-2.6),Color("#fff1d9"),.55,8)
 
 func _ready() -> void:
+    var prefs=ConfigFile.new()
+    if prefs.load("user://carfixivo_vehicle.cfg")==OK:
+        vehicle_index=clampi(int(prefs.get_value("garage","vehicle",0)),0,VEHICLES.size()-1)
     for arg in OS.get_cmdline_user_args():
+        if arg.begins_with("--vehicle="):
+            vehicle_index=clampi(int(arg.trim_prefix("--vehicle=")),0,VEHICLES.size()-1)
         if arg.begins_with("--review="):
             testing=true
             capture_dir=arg.trim_prefix("--review=")
     room()
-    car=model("car")
+    car=model(VEHICLES[vehicle_index])
     if car==null: return
     sized(car,4.55)
     place_on(car,Vector3.ZERO,service_y+.24)
@@ -263,6 +276,24 @@ func _ready() -> void:
     sized(ratchet,.85)
     ratchet.global_position=tool_home
     ratchet.visible=false
+    # Low-profile workshop trays support both detached wheels rather than floating props.
+    for slot in [old_tray,new_tray]:
+        var base_pos=Vector3(slot.x,service_y+.05,slot.z)
+        block("WheelTray",base_pos,Vector3(.76,.10,1.02),Color("#344c60"))
+        for side in [-1,1]:
+            block("TrayEdge",base_pos+Vector3(0,.07,float(side)*.47),Vector3(.76,.045,.07),Color("#e2b347"))
+    guide=MeshInstance3D.new()
+    var ring=TorusMesh.new()
+    ring.inner_radius=radius*1.06
+    ring.outer_radius=radius*1.12
+    ring.rings=48
+    ring.ring_segments=12
+    guide.mesh=ring
+    var glow=material(Color("#ffce57"),0.0,.55)
+    glow.shading_mode=BaseMaterial3D.SHADING_MODE_UNSHADED
+    guide.material_override=glow
+    add_child(guide)
+    guide.rotation_degrees.z=90
     for i in range(5):
         var lug=MeshInstance3D.new()
         var mesh=CylinderMesh.new()
@@ -301,16 +332,50 @@ func camera_close() -> void:
     cam.size=3.35
 
 func panel_style(bg: Color) -> StyleBoxFlat:
-    var s=StyleBoxFlat.new()
-    s.bg_color=bg
-    s.set_corner_radius_all(20)
-    s.set_border_width_all(2)
-    s.border_color=Color("#759caa")
-    s.content_margin_left=24
-    s.content_margin_right=24
-    s.content_margin_top=12
-    s.content_margin_bottom=12
-    return s
+    var st=StyleBoxFlat.new()
+    st.bg_color=bg
+    st.set_corner_radius_all(18)
+    st.set_border_width_all(2)
+    st.border_color=bg.lightened(.26)
+    st.shadow_color=Color(0.04,0.09,0.14,.35)
+    st.shadow_size=5
+    st.shadow_offset=Vector2(0,4)
+    st.content_margin_left=17
+    st.content_margin_right=17
+    st.content_margin_top=8
+    st.content_margin_bottom=8
+    return st
+
+func hud_label(parent: Control, value: String, font_size: int, tint: Color=Color.WHITE) -> Label:
+    var l=Label.new()
+    parent.add_child(l)
+    l.text=value
+    l.add_theme_font_size_override("font_size",font_size)
+    l.add_theme_color_override("font_color",tint)
+    l.mouse_filter=Control.MOUSE_FILTER_IGNORE
+    return l
+
+func hud_panel(root: Control, pos: Vector2, size: Vector2, color: Color) -> PanelContainer:
+    var p=PanelContainer.new()
+    root.add_child(p)
+    p.position=pos
+    p.size=size
+    p.mouse_filter=Control.MOUSE_FILTER_IGNORE
+    p.add_theme_stylebox_override("panel",panel_style(color))
+    return p
+
+func style_button(b: Button, colour: Color) -> void:
+    b.add_theme_font_size_override("font_size",22)
+    b.add_theme_stylebox_override("normal",panel_style(colour))
+    b.add_theme_stylebox_override("hover",panel_style(colour.lightened(.12)))
+    b.add_theme_stylebox_override("pressed",panel_style(colour.darkened(.12)))
+
+func next_vehicle() -> void:
+    if phase!=0 or testing: return
+    var prefs=ConfigFile.new()
+    prefs.set_value("garage","vehicle",(vehicle_index+1)%VEHICLES.size())
+    prefs.save("user://carfixivo_vehicle.cfg")
+    get_tree().reload_current_scene()
 
 func ui() -> void:
     var layer=CanvasLayer.new()
@@ -319,59 +384,75 @@ func ui() -> void:
     layer.add_child(root)
     root.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
     root.mouse_filter=Control.MOUSE_FILTER_IGNORE
-    var top=PanelContainer.new()
-    root.add_child(top)
-    top.position=Vector2(24,18)
-    top.size=Vector2(1232,86)
-    top.mouse_filter=Control.MOUSE_FILTER_IGNORE
-    top.add_theme_stylebox_override("panel",panel_style(Color("#183749")))
-    var h=HBoxContainer.new()
-    top.add_child(h)
-    title=Label.new()
-    h.add_child(title)
-    title.text="CARFIXIVO  •  TYRE SERVICE"
-    title.add_theme_font_size_override("font_size",30)
-    title.size_flags_horizontal=Control.SIZE_EXPAND_FILL
-    badge=Label.new()
-    h.add_child(badge)
-    badge.add_theme_font_size_override("font_size",27)
-    badge.modulate=Color("#ffdf7d")
-    var bottom=PanelContainer.new()
-    root.add_child(bottom)
-    bottom.position=Vector2(24,600)
-    bottom.size=Vector2(1232,102)
-    bottom.mouse_filter=Control.MOUSE_FILTER_IGNORE
-    bottom.add_theme_stylebox_override("panel",panel_style(Color("#193e60")))
+    var brand=hud_panel(root,Vector2(20,16),Vector2(420,76),Color("#18496e"))
+    var stack=VBoxContainer.new()
+    brand.add_child(stack)
+    stack.mouse_filter=Control.MOUSE_FILTER_IGNORE
+    title=hud_label(stack,"CARFIXIVO",29,Color("#fff2ce"))
+    hud_label(stack,VEHICLE_NAMES[vehicle_index]+"  /  TYRE WORKSHOP",16,Color("#b8e5ff"))
+    var status=hud_panel(root,Vector2(933,16),Vector2(327,76),Color("#18496e"))
+    var status_stack=VBoxContainer.new()
+    status.add_child(status_stack)
+    status_stack.mouse_filter=Control.MOUSE_FILTER_IGNORE
+    badge=hud_label(status_stack,"SERVICE ORDER",19,Color("#ffde83"))
+    var steps=HBoxContainer.new()
+    status_stack.add_child(steps)
+    steps.mouse_filter=Control.MOUSE_FILTER_IGNORE
+    steps.add_theme_constant_override("separation",12)
+    for i in range(6):
+        step_dots.append(hud_label(steps,str(i+1),21))
+    var bottom=hud_panel(root,Vector2(192,596),Vector2(896,111),Color("#18496e"))
     var v=VBoxContainer.new()
     bottom.add_child(v)
-    hint=Label.new()
-    v.add_child(hint)
+    v.mouse_filter=Control.MOUSE_FILTER_IGNORE
+    step_title=hud_label(v,"INSPECTION",20,Color("#ffda72"))
+    step_title.horizontal_alignment=HORIZONTAL_ALIGNMENT_CENTER
+    hint=hud_label(v,"",24)
     hint.horizontal_alignment=HORIZONTAL_ALIGNMENT_CENTER
-    hint.add_theme_font_size_override("font_size",27)
     meter=ProgressBar.new()
     meter.show_percentage=false
-    meter.custom_minimum_size=Vector2(0,18)
+    meter.mouse_filter=Control.MOUSE_FILTER_IGNORE
+    meter.custom_minimum_size=Vector2(0,14)
     meter.max_value=13
     v.add_child(meter)
-    var fill=panel_style(Color("#79cb5b"))
+    var fill=panel_style(Color("#8ad64d"))
     fill.set_border_width_all(0)
+    fill.shadow_size=0
     meter.add_theme_stylebox_override("fill",fill)
+    var track=panel_style(Color("#0d324c"))
+    track.shadow_size=0
+    meter.add_theme_stylebox_override("background",track)
+    switch_car=Button.new()
+    switch_car.text="Next car  ›"
+    root.add_child(switch_car)
+    switch_car.position=Vector2(20,105)
+    switch_car.size=Vector2(190,54)
+    style_button(switch_car,Color("#247fae"))
+    switch_car.pressed.connect(next_vehicle)
     replay=Button.new()
-    replay.text="Replay"
+    replay.text="Repair again"
     root.add_child(replay)
-    replay.position=Vector2(1000,120)
-    replay.size=Vector2(240,64)
-    replay.add_theme_font_size_override("font_size",27)
+    replay.position=Vector2(1010,105)
+    replay.size=Vector2(250,60)
+    style_button(replay,Color("#389a56"))
     replay.pressed.connect(func(): get_tree().reload_current_scene())
     replay.visible=false
 
 func update_ui() -> void:
-    var messages=["Tap the front wheel to inspect the fault","Drag the ratchet onto each bolt and hold","Drag the old tyre away from the car","Drag the replacement tyre onto the hub","Use the ratchet to tighten each bolt","Service completed!  +45 coins"]
+    var messages=["Touch the highlighted wheel","Drag the wrench to each bolt and hold","Drag the old wheel to the empty tray","Move the replacement onto the hub","Hold the wrench on each bolt to tighten","Excellent work!  Service complete"]
+    var names=["INSPECT","LOOSEN","REMOVE","REPLACE","TIGHTEN","COMPLETE"]
     hint.text=messages[phase]
-    badge.text="ORDER 01  •  "+str(phase+1)+"/6"
+    step_title.text=names[phase]
+    badge.text="ORDER  %02d   •   %d / 6"%[vehicle_index+1,phase+1]
+    for i in range(step_dots.size()):
+        step_dots[i].modulate=Color("#b2e875") if i<phase else (Color("#ffdc71") if i==phase else Color("#82a7bc"))
     var count=loose.count(true)
     meter.value=[0,count,5,6,7+count,13][phase]
     replay.visible=phase==5
+    switch_car.visible=phase==0
+    guide.visible=phase in [0,2,3]
+    guide.global_position=wheel_face+outward*.09 if phase==0 else (old_tray if phase==2 else wheel_face+outward*.09)
+    if phase==2: guide.global_position+=Vector3(.12,0,0)
 
 func near(p: Vector2, o: Vector3, r: float) -> bool:
     return not cam.is_position_behind(o) and cam.unproject_position(o).distance_to(p)<r
@@ -469,7 +550,10 @@ func advance_hold(delta: float) -> void:
     update_ui()
 
 func _process(delta: float) -> void:
-    if ready_ok and not testing: advance_hold(delta)
+    if ready_ok and not testing:
+        advance_hold(delta)
+        guide_clock+=delta
+        if guide.visible: guide.scale=Vector3.ONE*(1.0+.035*sin(guide_clock*5.0))
 
 func _unhandled_input(event: InputEvent) -> void:
     if testing: return

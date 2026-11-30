@@ -8,7 +8,7 @@ permissions:
 jobs:
   vertical-slice:
     runs-on: ubuntu-latest
-    timeout-minutes: 12
+    timeout-minutes: 15
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
@@ -38,6 +38,13 @@ jobs:
           test -s review_output/visibility-report.json
           for n in 00-workshop-exterior 01-inspection 02-loosen 03-exposed-hub 04-refit 05-service-complete; do test -s "review_output/$n.png"; done
           python3 tools/contact_sheet.py
+          mkdir -p review_output/police
+          timeout 75 xvfb-run -a -s "-screen 0 1280x720x24" "$GODOT" --path . --rendering-method gl_compatibility --audio-driver Dummy --resolution 1280x720 -- --vehicle=1 --review="$PWD/review_output/police" 2>&1 | tee review_output/police/gameplay.log
+          if grep -E 'SCRIPT ERROR|Parse Error|^ERROR:' review_output/police/gameplay.log; then exit 1; fi
+          grep -F 'PASS: actual projected 3D interaction' review_output/police/gameplay.log
+          test -s review_output/police/visibility-report.json
+          for n in 00-workshop-exterior 01-inspection 02-loosen 03-exposed-hub 04-refit 05-service-complete; do test -s "review_output/police/$n.png"; done
+          (cd review_output/police && mkdir -p review_output && cp *.png review_output/ && python3 ../../tools/contact_sheet.py && mv review_output/workshop-review.jpg ../police-review.jpg && rm -r review_output)
       - uses: actions/upload-artifact@v4
         if: always()
         with:

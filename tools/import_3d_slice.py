@@ -4,6 +4,7 @@ O=pathlib.Path("review_output");O.mkdir(exist_ok=True)
 pin="833c8ed7b16431198b15ea0caef910a08014f1ef"
 sources={
  "car":("https://raw.githubusercontent.com/Vuena/free-low-poly-toy-cars-cc0/"+pin+"/GLB/02_muscle/muscle_blue.glb",325276),
+ "police":("https://raw.githubusercontent.com/Vuena/free-low-poly-toy-cars-cc0/"+pin+"/GLB/14_police/police_classic.glb",300448),
  "workshop":("https://tevy.dev/models/workshop-building/v2/lod0.glb",None),
  "lift":("https://tevy.dev/models/two-post-lift/v1/lod0.glb",None),
  "bench":("https://tevy.dev/models/tool-chest-bench/v1/lod0.glb",None),
@@ -28,7 +29,7 @@ for name,(url,size) in sources.items():
     doc=parse(raw)
     assert doc.get("meshes"),name
     assert all(not x.get("uri") or x["uri"].startswith("data:") for x in doc.get("images",[])),f"{name}: unembedded image"
-    if name=="car":
+    if name in ["car","police"]:
         nodes={n.get("name") for n in doc["nodes"]}
         assert {"wheel_FL","wheel_FR","wheel_RL","wheel_RR"}<=nodes,nodes
     expected={"workshop":["roller_door_L","roller_door_R"],"lift":["carriage_L","carriage_R","arm_FL","arm_RL","arm_FR","arm_RR"],"bench":["drawer_1","drawer_6"]}
@@ -44,4 +45,4 @@ for name,(url,size) in sources.items():
     assert not set(d.get("extensionsRequired",[]))&{"KHR_mesh_quantization","EXT_meshopt_compression","KHR_meshopt_compression","KHR_draco_mesh_compression"},name
     report[name]={"url":url,"license":"CC0-1.0","original_sha256":hashlib.sha256(raw).hexdigest(),"sha256":hashlib.sha256(converted).hexdigest(),"mesh_count":len(d["meshes"]),"nodes":[x.get("name") for x in d.get("nodes",[])]}
 (O/"3d-asset-report.json").write_text(json.dumps(report,indent=2))
-print("PASS: independent wheel hierarchy and six licensed GLB assets; workshop doors, lift arms and tool drawers")
+print("PASS: independent wheel hierarchy and seven licensed GLB assets; workshop doors, lift arms and tool drawers")
