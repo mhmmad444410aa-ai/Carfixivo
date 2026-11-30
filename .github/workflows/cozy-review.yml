@@ -1,0 +1,40 @@
+name: Cozy 3D asset quality review
+on:
+  push:
+    branches: [external-art-rebuild]
+    paths: ['art-review/**','tools/review_cozy.py','tools/cozy_sheet.py','.github/workflows/cozy-review.yml']
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  review:
+    runs-on: ubuntu-latest
+    timeout-minutes: 12
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - run: |
+          set -euo pipefail
+          npm install --prefix /tmp/carfixivo-gltf @gltf-transform/cli@4.5.0
+          python3 tools/review_cozy.py
+      - run: |
+          set -euo pipefail
+          sudo apt-get update -qq
+          sudo apt-get install -y xvfb libgl1-mesa-dri python3-pil fonts-dejavu-core
+          curl -fL --retry 3 https://github.com/godotengine/godot-builds/releases/download/4.6-stable/Godot_v4.6-stable_linux.x86_64.zip -o /tmp/godot.zip
+          unzip -q /tmp/godot.zip -d /tmp/godot
+          G=/tmp/godot/Godot_v4.6-stable_linux.x86_64
+          "$G" --headless --path art-review --editor --import --quit 2>&1 | tee cozy_output/import.log
+          if grep -E 'SCRIPT ERROR|Parse Error|^ERROR:' cozy_output/import.log; then exit 1; fi
+          timeout 90 xvfb-run -a -s "-screen 0 1280x720x24" "$G" --path art-review --audio-driver Dummy --resolution 1280x720 -- "$PWD/cozy_output" 2>&1 | tee cozy_output/render.log
+          if grep -E 'SCRIPT ERROR|Parse Error|^ERROR:' cozy_output/render.log; then exit 1; fi
+          grep -F 'PASS: genuine rendered asset previews' cozy_output/render.log
+          python3 tools/cozy_sheet.py
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: cozy-actual-godot-asset-review
+          path: cozy_output/
+          if-no-files-found: warn
