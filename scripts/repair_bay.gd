@@ -34,6 +34,11 @@ var wheel_original: Transform3D
 var paint := Color("#f6b64c")
 var capture_dir := ""
 var active_touch := -1
+var workshop: Node3D
+var full_shell: Node3D
+var cut_shell: Node3D
+var service_y := 0.0
+var visibility_report: Array[Dictionary] = []
 
 func material(c: Color, metallic: float = 0.0, roughness: float = .6) -> StandardMaterial3D:
     var m = StandardMaterial3D.new()
@@ -97,44 +102,120 @@ func spot(p: Vector3, colour: Color, energy: float, radius: float) -> void:
     l.light_energy=energy
     l.omni_range=radius
 
+# Measure the authored floor rather than using the bottom of the inspection pit.
+func sample_floor(shell: Node3D) -> float:
+    var b=bounds(shell)
+    var heights: Array[float]=[]
+    var probes=[Vector2(-.8,-1.3),Vector2(.8,-1.3),Vector2(-.8,1.3),Vector2(.8,1.3),Vector2(0,0)]
+    for probe in probes:
+        var best=-INF
+        for entry in shell.find_children("*","MeshInstance3D",true,false):
+            var m=entry as MeshInstance3D
+            if m.mesh==null: continue
+            var f=m.mesh.get_faces()
+            for i in range(0,f.size(),3):
+                var a=m.global_transform*f[i]
+                var bb=m.global_transform*f[i+1]
+                var c=m.global_transform*f[i+2]
+                var normal=(bb-a).cross(c-a).normalized()
+                if absf(normal.y)<.96: continue
+                var h=(a.y+bb.y+c.y)/3.0
+                # Ignore ceiling and roof triangles, retain the floor / pit cover.
+                if h>b.position.y+b.size.y*.40: continue
+                var hit=Geometry3D.ray_intersects_triangle(Vector3(probe.x,b.end.y+1.0,probe.y),Vector3.DOWN,a,bb,c)
+                if hit!=null:
+                    best=maxf(best,hit.y)
+        if best>-INF: heights.append(best)
+    if heights.is_empty():
+        push_error("No authored floor surface found at the repair bay")
+        get_tree().quit(2)
+        return b.position.y
+    heights.sort()
+    return heights[int(heights.size()/2)]
+
+# Preserve the publisher's original mesh and materials in the exterior view.
+# Gameplay uses a triangle-filtered cutaway of the same model.
+func cutaway(shell: Node3D, floor_y: float) -> void:
+    for entry in shell.find_children("*","MeshInstance3D",true,false):
+        var m=entry as MeshInstance3D
+        if m.mesh==null: continue
+        var source=m.mesh
+        var clipped=ArrayMesh.new()
+        for si in range(source.get_surface_count()):
+            var arr=source.surface_get_arrays(si)
+            var verts: PackedVector3Array=arr[Mesh.ARRAY_VERTEX]
+            var indices: PackedInt32Array=PackedInt32Array()
+            if arr[Mesh.ARRAY_INDEX]!=null: indices=arr[Mesh.ARRAY_INDEX]
+            if indices.is_empty():
+                indices.resize(verts.size())
+                for i in range(verts.size()): indices[i]=i
+            var retained=PackedInt32Array()
+            for i in range(0,indices.size()-2,3):
+                var a=m.global_transform*verts[indices[i]]
+                var b=m.global_transform*verts[indices[i+1]]
+                var c=m.global_transform*verts[indices[i+2]]
+                var mid=(a+b+c)/3.0
+                var hi=maxf(a.y,maxf(b.y,c.y))
+                # Keep the authored ground and rear/left walls. Remove the roof,
+                # camera-facing wall, office partition and any foreground obstruction.
+                var keep_ground=hi<=floor_y+.07
+                var keep_back=(mid.x < -2.35 or mid.z < -3.15) and hi<=floor_y+3.5
+                if keep_ground or keep_back:
+                    retained.append(indices[i])
+                    retained.append(indices[i+1])
+                    retained.append(indices[i+2])
+            if retained.is_empty(): continue
+            arr[Mesh.ARRAY_INDEX]=retained
+            clipped.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES,arr)
+            clipped.surface_set_material(clipped.get_surface_count()-1,source.surface_get_material(si))
+        if clipped.get_surface_count()==0:
+            m.visible=false
+        else:
+            m.mesh=clipped
+
 func room() -> void:
     var env=WorldEnvironment.new()
     var e=Environment.new()
     e.background_mode=Environment.BG_COLOR
-    e.background_color=Color("#9ac4d5")
+    e.background_color=Color("#a3d1e1")
     e.ambient_light_source=Environment.AMBIENT_SOURCE_COLOR
-    e.ambient_light_color=Color("#e6edf5")
-    e.ambient_light_energy=.62
+    e.ambient_light_color=Color("#f5f5ef")
+    e.ambient_light_energy=.8
     e.tonemap_mode=Environment.TONE_MAPPER_FILMIC
     env.environment=e
     add_child(env)
-    # Complete authored Tevy building. No handmade walls, boxes or window substitutes.
-    var building=model("workshop")
-    if building==null:
-        return
-    place_on(building,Vector3(3.1,0,0),-.12)
+    full_shell=model("workshop")
+    if full_shell==null: return
+    place_on(full_shell,Vector3(3.1,0,0),-.12)
     for door_name in ["roller_door_L","roller_door_R"]:
-        var door=building.find_child(door_name,true,false) as Node3D
-        if door==null:
-            push_error("Missing workshop door "+door_name)
-            return
-        door.scale.y*=.035
-    # Position the lift in the adjacent service bay, keeping the working wheel accessible.
+        var door=full_shell.find_child(door_name,true,false) as Node3D
+        if door!=null: door.scale.y*=.035
+    service_y=sample_floor(full_shell)
+    print("Measured authored floor height: ",service_y)
+    cut_shell=full_shell.duplicate() as Node3D
+    cut_shell.name="GameplayCutaway"
+    add_child(cut_shell)
+    cut_shell.global_transform=full_shell.global_transform
+    cutaway(cut_shell,service_y)
+    full_shell.visible=false
+    # A clean service platform bridges the inspection pit. Keep all working
+    # surfaces below the car and leave the right side open for the camera.
+    block("PitBridge",Vector3(0,service_y+.10,0),Vector3(3.7,.20,5.35),Color("#337b94"))
+    for x in [-1.74,1.74]:
+        block("PlatformSafetyEdge",Vector3(x,service_y+.21,0),Vector3(.09,.018,5.1),Color("#efbd3f"))
     var lift=model("lift")
     if lift==null: return
-    place_on(lift,Vector3(6.0,0,-1.2),.04)
+    place_on(lift,Vector3(4.6,0,-4.7),service_y+.04)
     var station=model("bench")
     if station==null: return
-    place_on(station,Vector3(-2.65,0,-4.25),.04)
-    # Soft, directed interior fill, preserving the actual asset textures.
-    var main_light=DirectionalLight3D.new()
-    add_child(main_light)
-    main_light.rotation_degrees=Vector3(-48,-32,0)
-    main_light.light_energy=.45
-    main_light.shadow_enabled=false
-    spot(Vector3(2.4,3.7,2.1),Color("#f1f7ff"),1.25,9)
-    spot(Vector3(-2.2,3.4,-2.6),Color("#fff1d9"),.95,8)
-    spot(Vector3(5.7,3.5,-.5),Color("#edf7ff"),.9,8)
+    place_on(station,Vector3(-2.9,0,-3.5),service_y+.04)
+    var key=DirectionalLight3D.new()
+    add_child(key)
+    key.rotation_degrees=Vector3(-48,-32,0)
+    key.light_energy=.9
+    key.shadow_enabled=true
+    spot(Vector3(2.4,service_y+3.6,2.1),Color("#f1f7ff"),1.25,9)
+    spot(Vector3(-2.2,service_y+3.4,-2.6),Color("#fff1d9"),.95,8)
 
 func _ready() -> void:
     for arg in OS.get_cmdline_user_args():
@@ -145,7 +226,7 @@ func _ready() -> void:
     car=model("car")
     if car==null: return
     sized(car,4.55)
-    place_on(car,Vector3.ZERO,.12)
+    place_on(car,Vector3.ZERO,service_y+.24)
     for n in WHEEL_NAMES:
         var w=car.find_child(n,true,false) as Node3D
         if w==null or bounds(w).size.length()<.1:
@@ -209,15 +290,15 @@ func _ready() -> void:
     if testing: review()
 
 func camera_wide() -> void:
-    cam.position=Vector3(4.9,3.25,4.65)
-    cam.look_at(Vector3(.55,.95,-.6))
-    cam.size=5.8
+    cam.position=Vector3(6.3,service_y+3.25,5.9)
+    cam.look_at(Vector3(.15,service_y+1.05,0))
+    cam.size=5.5
 
 func camera_close() -> void:
     # Keep the vehicle wheel, the real tool, and both part trays in frame.
-    cam.position=socket+Vector3(5.3,1.85,.28)
+    cam.position=socket+Vector3(5.3,1.25,.28)
     cam.look_at(socket+Vector3(.45,.0,0))
-    cam.size=3.65
+    cam.size=3.35
 
 func panel_style(bg: Color) -> StyleBoxFlat:
     var s=StyleBoxFlat.new()
@@ -413,6 +494,33 @@ func capture(name: String) -> void:
     var err=get_viewport().get_texture().get_image().save_png(capture_dir+"/"+name+".png")
     assert(err==OK,"Could not save actual viewport")
 
+# Pixel-difference visibility test: compare the actual rendered view with
+# the target hidden. Projected hit locations alone cannot prove visibility.
+func visible_pixels(objects: Array, minimum: int, name: String) -> bool:
+    await get_tree().process_frame
+    await RenderingServer.frame_post_draw
+    var before=get_viewport().get_texture().get_image()
+    var previous: Array[bool]=[]
+    for o in objects:
+        previous.append(o.visible)
+        o.visible=false
+    await get_tree().process_frame
+    await RenderingServer.frame_post_draw
+    var after=get_viewport().get_texture().get_image()
+    for i in range(objects.size()):
+        objects[i].visible=previous[i]
+    var count=0
+    # Sample the unobstructed gameplay region at 2-pixel intervals.
+    for y in range(108,mini(598,before.get_height()),2):
+        for x in range(24,mini(1256,before.get_width()),2):
+            var a=before.get_pixel(x,y)
+            var b=after.get_pixel(x,y)
+            if absf(a.r-b.r)+absf(a.g-b.g)+absf(a.b-b.b)>.12:
+                count+=4
+    visibility_report.append({"target":name,"changed_pixels":count,"minimum":minimum})
+    print("VISIBILITY ",name,": ",count," pixels (minimum ",minimum,")")
+    return require(count>=minimum,"Target is visually occluded: "+name)
+
 func require(ok: bool, reason: String) -> bool:
     if not ok:
         push_error(reason)
@@ -422,14 +530,21 @@ func require(ok: bool, reason: String) -> bool:
 func review() -> void:
     await get_tree().process_frame
     # Actual exterior establishing image, then restore the interior gameplay camera.
+    full_shell.visible=true
+    cut_shell.visible=false
     cam.position=Vector3(19,12,18)
     cam.look_at(Vector3(3.1,2.1,0))
     cam.size=16.5
     await capture("00-workshop-exterior")
+    full_shell.visible=false
+    cut_shell.visible=true
     camera_wide()
+    if not await visible_pixels([car,wheel],18000,"inspection_car"): return
     await capture("01-inspection")
     press(cam.unproject_position(socket))
     if not require(phase==1,"Inspection hit failed"): return
+    if not await visible_pixels([wheel],4500,"installed_wheel"): return
+    if not await visible_pixels([ratchet],350,"ratchet"): return
     await capture("02-loosen")
     # A direct pointer at a bolt is insufficient: the tool must first be grabbed.
     press(cam.unproject_position(lugs[0].global_position))
@@ -445,11 +560,14 @@ func review() -> void:
     move(cam.unproject_position(old_tray))
     release(pointer)
     if not require(phase==3 and wheel.global_position.distance_to(old_tray)<.01,"Old wheel removal failed"): return
+    if not await visible_pixels([hub],800,"exposed_hub"): return
+    if not await visible_pixels([replacement],3500,"replacement_in_tray"): return
     await capture("03-exposed-hub")
     press(cam.unproject_position(replacement.global_position))
     move(cam.unproject_position(socket))
     release(pointer)
     if not require(phase==4 and replacement.global_position.distance_to(socket)<.01,"Replacement fitting failed"): return
+    if not await visible_pixels([replacement],4500,"refitted_wheel"): return
     await capture("04-refit")
     for i in range(5):
         press(cam.unproject_position(ratchet.global_position))
@@ -458,5 +576,8 @@ func review() -> void:
         release(pointer)
     if not require(phase==5,"Tightening failed"): return
     await capture("05-service-complete")
+    var f=FileAccess.open(capture_dir+"/visibility-report.json",FileAccess.WRITE)
+    f.store_string(JSON.stringify(visibility_report,"  "))
+    f.close()
     print("PASS: actual projected 3D interaction, tool hold, five bolts, detached old wheel, replacement wheel and tightening")
     get_tree().quit()

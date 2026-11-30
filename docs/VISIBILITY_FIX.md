@@ -1,0 +1,3 @@
+# Corrected authored garage
+
+The rejected screenshots showed invisible car and wheel. This revision measures the floor from authored horizontal geometry instead of the inspection pit bottom, adds a service platform over the pit, preserves the complete exterior as a separate view, removes obstructing roof/front/office triangles from a gameplay copy, and uses floor-relative cameras/lights. It adds actual rendered-pixel visibility tests for the car, installed wheel, ratchet, hub and replacement wheel. The workflow rejects insufficient visibility, not just failed input coordinates. Current cutaway style and visual polish still require actual screenshot review; no APK or visual quality claim before validation.

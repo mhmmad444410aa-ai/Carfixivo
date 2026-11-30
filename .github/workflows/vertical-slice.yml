@@ -35,6 +35,7 @@ jobs:
           timeout 65 xvfb-run -a -s "-screen 0 1280x720x24" "$GODOT" --path . --rendering-method gl_compatibility --audio-driver Dummy --resolution 1280x720 -- --review="$PWD/review_output" 2>&1 | tee review_output/gameplay.log
           if grep -E 'SCRIPT ERROR|Parse Error|^ERROR:' review_output/gameplay.log; then exit 1; fi
           grep -F 'PASS: actual projected 3D interaction' review_output/gameplay.log
+          test -s review_output/visibility-report.json
           for n in 00-workshop-exterior 01-inspection 02-loosen 03-exposed-hub 04-refit 05-service-complete; do test -s "review_output/$n.png"; done
           python3 tools/contact_sheet.py
       - uses: actions/upload-artifact@v4
