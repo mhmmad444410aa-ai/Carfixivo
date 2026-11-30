@@ -34,6 +34,10 @@ const PATCH_SHADER = preload("res://assets/materials/wash_surface.gdshader")
 var spray_active := false
 var spray_normal := Vector3.UP
 var splash_drops: Array[MeshInstance3D] = []
+const JET_SHADER = preload("res://assets/materials/wash_jet.gdshader")
+var jet: MeshInstance3D
+var distribution: Array[Dictionary] = []
+var job_seed: int = 0
 
 func _ready() -> void:
     for arg in OS.get_cmdline_user_args():
@@ -102,7 +106,7 @@ func _ready() -> void:
     drop_mesh.rings=4
     var water=bay.material(Color("#9eeaff"),0.0,.19)
     water.shading_mode=BaseMaterial3D.SHADING_MODE_UNSHADED
-    for i in range(36):
+    for i in range(60):
         var drop=MeshInstance3D.new()
         drop.mesh=drop_mesh
         drop.material_override=water
@@ -110,7 +114,7 @@ func _ready() -> void:
         add_child(drop)
         drop.visible=false
         spray_drops.append(drop)
-    for i in range(12):
+    for i in range(24):
         var drop=MeshInstance3D.new()
         drop.mesh=drop_mesh
         drop.material_override=water
@@ -118,6 +122,23 @@ func _ready() -> void:
         add_child(drop)
         drop.visible=false
         splash_drops.append(drop)
+    jet=MeshInstance3D.new()
+    jet.name="ContinuousPressureFan"
+    var arrays=[]
+    arrays.resize(Mesh.ARRAY_MAX)
+    arrays[Mesh.ARRAY_VERTEX]=PackedVector3Array([Vector3(-.027,0,0),Vector3(.027,0,0),Vector3(-.29,0,-1),Vector3(.29,0,-1)])
+    arrays[Mesh.ARRAY_TEX_UV]=PackedVector2Array([Vector2(0,0),Vector2(1,0),Vector2(0,1),Vector2(1,1)])
+    arrays[Mesh.ARRAY_INDEX]=PackedInt32Array([0,1,2,1,3,2])
+    var fan_mesh=ArrayMesh.new()
+    fan_mesh.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES,arrays)
+    jet.mesh=fan_mesh
+    var fan_mat=ShaderMaterial.new()
+    fan_mat.shader=JET_SHADER
+    jet.material_override=fan_mat
+    jet.cast_shadow=GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+    add_child(jet)
+    jet.visible=false
+    job_seed=701+int(bay.vehicle_index)*7919 if review_dir!="" else int(Time.get_ticks_msec())%1000000
     create_hud()
     if not setup_surface():
         get_tree().quit(3)
@@ -190,7 +211,7 @@ func surface_at(p: Vector2) -> Dictionary:
 
 # Project a small tessellated UV patch onto the real visible car triangles.
 # Invalid samples or steep discontinuities are discarded, preventing floating blobs.
-func conform_mesh(p: Vector3,normal: Vector3) -> ArrayMesh:
+func conform_mesh(p: Vector3,normal: Vector3,extent: Vector2) -> ArrayMesh:
     const N=5
     var center=camera.unproject_position(p)
     var verts=PackedVector3Array()
@@ -200,14 +221,14 @@ func conform_mesh(p: Vector3,normal: Vector3) -> ArrayMesh:
     for y in range(N):
         for x in range(N):
             var tex=Vector2(float(x)/float(N-1),float(y)/float(N-1))
-            var screen=center+(tex-Vector2(.5,.5))*70.0
+            var screen=center+(tex-Vector2(.5,.5))*extent
             var hit=surface_at(screen)
             var good=false
             var point=p
             if not hit.is_empty():
                 var at: Vector3=hit["point"]
                 var n: Vector3=hit["normal"]
-                good=at.distance_to(p)<.57 and n.dot(normal)>.35
+                good=at.distance_to(p)<.90 and n.dot(normal)>.30
                 if good: point=at+n*.012
             valid.append(good)
             verts.append(point)
@@ -228,13 +249,15 @@ func conform_mesh(p: Vector3,normal: Vector3) -> ArrayMesh:
     mesh.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES,arrays)
     return mesh
 
-func patch(mesh: ArrayMesh,foam: bool,idx: int) -> MeshInstance3D:
+func patch(mesh: ArrayMesh,foam: bool,idx: int,opacity: float,style: float) -> MeshInstance3D:
     var node=MeshInstance3D.new()
     node.mesh=mesh
     var mat=ShaderMaterial.new()
     mat.shader=PATCH_SHADER
     mat.set_shader_parameter("foam",foam)
-    mat.set_shader_parameter("seed",float(idx)*.731+1.0)
+    mat.set_shader_parameter("seed",float(idx)*.731+float(job_seed%97)*.13+1.0)
+    mat.set_shader_parameter("density",opacity)
+    mat.set_shader_parameter("shape_style",style)
     mat.set_shader_parameter("strength",0.0 if foam else 1.0)
     node.material_override=mat
     node.cast_shadow=GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
@@ -259,21 +282,55 @@ func setup_surface() -> bool:
         item["foam"].queue_free()
     spots.clear()
     collect_faces()
-    # Sample the actual visible mesh. Nothing is placed on an empty pixel.
-    for y in range(238,520,54):
-        for x in range(350,960,65):
-            var p=Vector2(x,y)
+    # Irregular, seeded sampling of the real projected car. Bias dirt toward
+    # lower body panels and wheel spray areas, with sparse marks on upper panels.
+    var rng=RandomNumberGenerator.new()
+    rng.seed=job_seed+side*104729
+    var car_box: AABB=bay.bounds(car)
+    var chosen: Array[Vector2]=[]
+    var candidates: Array[Vector2]=[]
+    # Jittered candidates are shuffled using the same seeded generator.
+    for y in range(238,520,46):
+        for x in range(350,960,54):
+            candidates.append(Vector2(x+rng.randf_range(-23,23),y+rng.randf_range(-19,19)))
+    for i in range(candidates.size()-1,0,-1):
+        var j=rng.randi_range(0,i)
+        var tmp=candidates[i]
+        candidates[i]=candidates[j]
+        candidates[j]=tmp
+    for attempt in range(2):
+        for p in candidates:
+            if spots.size()>=30: break
+            if attempt==1 and spots.size()>=18: break
+            var spaced=true
+            for previous in chosen:
+                if previous.distance_to(p)<(38.0 if attempt==0 else 32.0):
+                    spaced=false
+                    break
+            if not spaced: continue
             var hit=surface_at(p)
             if hit.is_empty(): continue
             var pos: Vector3=hit["point"]
             var norm: Vector3=hit["normal"]
             if pos.y<bay.service_y+.25: continue
-            var mesh=conform_mesh(pos,norm)
-            if mesh==null: continue
-            var dirty=patch(mesh,false,spots.size()+side*100)
-            var bubbles=patch(mesh,true,spots.size()+side*100)
+            var height=clampf((pos.y-car_box.position.y)/maxf(.1,car_box.size.y),0.0,1.0)
+            if attempt==0 and rng.randf()>lerpf(.95,.38,height): continue
+            var size_px=Vector2(rng.randf_range(42,119),rng.randf_range(31,88))
+            var style=rng.randf()
+            var opacity=lerpf(.98,.57,height)*rng.randf_range(.76,1.0)
+            var mud_mesh=conform_mesh(pos,norm,size_px)
+            if mud_mesh==null: continue
+            # Larger overlapping soap regions, separately projected to follow
+            # the panels instead of scaling dirt geometry off the body.
+            var foam_mesh=conform_mesh(pos,norm,Vector2(maxf(100,size_px.x*1.48),maxf(86,size_px.y*1.55)))
+            if foam_mesh==null: foam_mesh=mud_mesh
+            var idx=spots.size()+side*100
+            var dirty=patch(mud_mesh,false,idx,opacity,style)
+            var bubbles=patch(foam_mesh,true,idx,1.0,style)
             bubbles.visible=false
             spots.append({"at":pos,"normal":norm,"mud":dirty,"foam":bubbles,"hit":false})
+            chosen.append(p)
+            distribution.append({"side":side+1,"screen":[p.x,p.y],"size":[size_px.x,size_px.y],"height":height,"opacity":opacity,"style":style})
     if spots.size()<12:
         push_error("Insufficient actual car surface targets: "+str(spots.size()))
         return false
@@ -422,6 +479,7 @@ func drag(p: Vector2) -> void:
 
 func stop_spray() -> void:
     spray_active=false
+    jet.visible=false
     for drop in spray_drops: drop.visible=false
     for drop in splash_drops: drop.visible=false
 
@@ -436,25 +494,33 @@ func update_spray() -> void:
     var nozzle=gun.global_position+gun.global_transform.basis*Vector3(0,.025,-.63)
     var aim=(water_target-nozzle).normalized()
     if aim.length_squared()<.01: return
-    var across=aim.cross(Vector3.UP).normalized()
-    if across.length_squared()<.01: across=Vector3.RIGHT
-    var up=across.cross(aim).normalized()
+    # The spray sheet faces the camera while its long axis follows the
+    # physical nozzle-to-panel direction.
+    var view=(camera.global_position-nozzle).normalized()
+    var face_up=(view-aim*view.dot(aim)).normalized()
+    if face_up.length_squared()<.01: face_up=Vector3.UP if absf(aim.y)<.93 else Vector3.RIGHT
+    jet.global_position=nozzle
+    jet.basis=Basis.looking_at(aim,face_up)
+    jet.scale=Vector3(1.0,1.0,nozzle.distance_to(water_target))
+    jet.visible=true
+    var across=jet.global_transform.basis.x.normalized()
+    var up=jet.global_transform.basis.y.normalized()
     for i in range(spray_drops.size()):
         var t=fmod(clock*7.0+float(i)/float(spray_drops.size()),1.0)
-        var fan=(float(i%9)-4.0)/4.0
-        var spread=across*fan*.20*t+up*sin(float(i)*2.4)*.075*t
+        var fan=(float(i%15)-7.0)/7.0
+        var spread=across*fan*.29*t+up*sin(float(i)*2.4)*.11*t
         var d=spray_drops[i]
         d.visible=true
         d.global_position=nozzle.lerp(water_target,t)+spread
         d.basis=Basis.looking_at(aim,Vector3.UP if absf(aim.y)<.93 else Vector3.RIGHT)
-        d.scale=Vector3(.012,.012,.042+float(i%3)*.012)
+        d.scale=Vector3(.018,.018,.060+float(i%3)*.019)
     for i in range(splash_drops.size()):
         var t=fmod(clock*4.0+float(i)/float(splash_drops.size()),1.0)
         var theta=float(i)*TAU/float(splash_drops.size())
         var d=splash_drops[i]
         d.visible=true
-        d.global_position=water_target+spray_normal*(.025+.16*sin(t*PI))+across*cos(theta)*t*.21+up*sin(theta)*t*.15
-        d.scale=Vector3.ONE*(.018*(1.0-t)+.008)
+        d.global_position=water_target+spray_normal*(.025+.26*sin(t*PI))+across*cos(theta)*t*.36+up*sin(theta)*t*.23
+        d.scale=Vector3.ONE*(.029*(1.0-t)+.009)
 
 func _process(delta: float) -> void:
     clock+=delta
@@ -499,6 +565,7 @@ func review() -> void:
     grab(p)
     stroke(p)
     if not bay.require(visited==0,"Wash progressed without grabbing tool"): return
+    var spray_captured=false
     for expected_side in range(2):
         for expected_stage in range(3):
             if not bay.require(side==expected_side and stage==expected_stage,"Unexpected wash state"): return
@@ -509,9 +576,11 @@ func review() -> void:
             for point in points:
                 if not held: break
                 stroke(point)
-                if expected_side==0 and expected_stage==0 and visited==1:
-                    if not await bay.visible_pixels(spray_drops,35,"wash_visible_spray"): return
+                if expected_side==0 and expected_stage==0 and visited>0 and held and not spray_captured:
+                    if not await bay.visible_pixels([jet],180,"wash_visible_continuous_fan"): return
+                    if not await bay.visible_pixels(spray_drops,60,"wash_visible_spray"): return
                     await capture("02-spray")
+                    spray_captured=true
             drop_tool()
             await get_tree().create_timer(.25).timeout
             if expected_side==0 and expected_stage==1:
@@ -525,9 +594,11 @@ func review() -> void:
     for item in spots:
         if not bay.require(not item["mud"].visible and not item["foam"].visible,"Dirty patch after completion"): return
     if not bay.require(report.size()==6,"Incomplete six-stage report"): return
+    if not bay.require(spray_captured and not jet.visible,"Spray capture or shutoff failed"): return
+    if not bay.require(distribution.size()>=24,"Insufficient irregular targets"): return
     await capture("05-clean")
     var f=FileAccess.open(review_dir+"/wash-report.json",FileAccess.WRITE)
-    f.store_string(JSON.stringify({"steps":report,"visibility":bay.visibility_report},"  "))
+    f.store_string(JSON.stringify({"steps":report,"visibility":bay.visibility_report,"distribution":distribution,"seed":job_seed},"  "))
     f.close()
     print("PASS: real mesh wash, tool gate, six stages, both sides and clean final surface")
     get_tree().quit()
