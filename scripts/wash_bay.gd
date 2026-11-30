@@ -126,7 +126,7 @@ func _ready() -> void:
     jet.name="ContinuousPressureFan"
     var arrays=[]
     arrays.resize(Mesh.ARRAY_MAX)
-    arrays[Mesh.ARRAY_VERTEX]=PackedVector3Array([Vector3(-.027,0,0),Vector3(.027,0,0),Vector3(-.29,0,-1),Vector3(.29,0,-1)])
+    arrays[Mesh.ARRAY_VERTEX]=PackedVector3Array([Vector3(-.035,0,0),Vector3(.035,0,0),Vector3(-.36,0,-1),Vector3(.36,0,-1)])
     arrays[Mesh.ARRAY_TEX_UV]=PackedVector2Array([Vector2(0,0),Vector2(1,0),Vector2(0,1),Vector2(1,1)])
     arrays[Mesh.ARRAY_INDEX]=PackedInt32Array([0,1,2,1,3,2])
     var fan_mesh=ArrayMesh.new()
@@ -435,7 +435,19 @@ func stroke(p: Vector2) -> void:
         tool.global_position=pos+norm*.11
         tool.basis=Basis.looking_at(norm,Vector3.UP if absf(norm.dot(Vector3.UP))<.92 else Vector3.RIGHT)
     else:
-        tool.global_position=pos+norm*1.18+Vector3(0,.25,.12)
+        # Avoid aiming the stream straight down the orthographic viewing axis.
+        # Keep the nozzle on the visible side of the panel, but offset it
+        # laterally in the image so the full fan is readable on both cars.
+        var right=camera.global_transform.basis.x.normalized()
+        var view_dir=camera.global_transform.basis.z.normalized()
+        var vertical=camera.global_transform.basis.y.normalized()
+        var screen_x=camera.unproject_position(pos).x
+        var lateral_sign=1.0 if screen_x<700.0 else -1.0
+        var lateral=right*lateral_sign*1.20+vertical*.32
+        # Do not let the lateral offset put the gun inside the panel.
+        var inward=minf(0.0,lateral.dot(norm))
+        lateral-=norm*inward
+        tool.global_position=pos+norm*.90+view_dir*.50+lateral
         tool.look_at(pos,Vector3.UP)
     for item in spots:
         if item["hit"]: continue
@@ -496,12 +508,13 @@ func update_spray() -> void:
     if aim.length_squared()<.01: return
     # The spray sheet faces the camera while its long axis follows the
     # physical nozzle-to-panel direction.
-    var view=(camera.global_position-nozzle).normalized()
+    var view=camera.global_transform.basis.z.normalized()
     var face_up=(view-aim*view.dot(aim)).normalized()
     if face_up.length_squared()<.01: face_up=Vector3.UP if absf(aim.y)<.93 else Vector3.RIGHT
     jet.global_position=nozzle
     jet.basis=Basis.looking_at(aim,face_up)
     jet.scale=Vector3(1.0,1.0,nozzle.distance_to(water_target))
+    jet.extra_cull_margin=1.0
     jet.visible=true
     var across=jet.global_transform.basis.x.normalized()
     var up=jet.global_transform.basis.y.normalized()
