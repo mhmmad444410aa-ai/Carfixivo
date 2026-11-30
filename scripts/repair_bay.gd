@@ -39,9 +39,9 @@ var full_shell: Node3D
 var cut_shell: Node3D
 var service_y := 0.0
 var visibility_report: Array[Dictionary] = []
-const VEHICLES = ["car","police","spectral"]
-const VEHICLE_NAMES = ["SPORT COUPE","POLICE CRUISER","SPECTRAL GT"]
-var vehicle_index := 2
+const VEHICLES = ["compact-car","coupe"]
+const VEHICLE_NAMES = ["COZY COMPACT","COZY COUPE"]
+var vehicle_index := 0
 var switch_car: Button
 var guide: MeshInstance3D
 var guide_clock := 0.0
@@ -185,148 +185,67 @@ func cutaway(shell: Node3D, floor_y: float) -> void:
 
 # Spectral's original detailed tyre, bead, rim, spokes and hub-cap meshes
 # move as a group. Brakes and suspension remain attached to the vehicle.
-func prepare_spectral() -> bool:
-    car.rotation_degrees.y=-90
-    for pair in [["Front_Left","wheel_FL"],["Front_Right","wheel_FR"],["Rear_Left","wheel_RL"],["Rear_Right","wheel_RR"]]:
-        var prefix: String=pair[0]
-        var tire=car.find_child(prefix+"_Tire",true,false) as Node3D
-        if tire==null:
-            push_error("Spectral missing tyre "+prefix)
-            return false
-        var group=Node3D.new()
-        group.name=pair[1]
-        car.add_child(group)
-        group.global_position=bounds(tire).get_center()
-        var brake_group=Node3D.new()
-        brake_group.name=prefix+"_ServiceBrake"
-        car.add_child(brake_group)
-        brake_group.global_position=group.global_position
-        var parts: Array[Node]=car.find_children(prefix+"_*","MeshInstance3D",true,false)
-        var moved=0
-        for part in parts:
-            var suffix=String(part.name).trim_prefix(prefix+"_")
-            if suffix.begins_with("Brake_"):
-                part.reparent(brake_group,true)
-            elif suffix.begins_with("Tire") or suffix.begins_with("Sidewall") or suffix.begins_with("Rim") or suffix.begins_with("Spoke") or suffix.begins_with("Hub"):
-                part.reparent(group,true)
-                moved+=1
-        if moved<5 or brake_group.get_child_count()<2:
-            push_error("Incomplete Spectral assembly "+prefix)
-            return false
-        service_brakes[pair[1]]=brake_group
-        print("SPECTRAL WHEEL ",pair[1],": ",moved," original components")
-    return true
-
-# Preserve imported textures and mesh detail; tune each material independently.
-func polish_vehicle(root: Node3D) -> void:
-    for entry in root.find_children("*","MeshInstance3D",true,false):
-        var m=entry as MeshInstance3D
-        if m.mesh==null: continue
-        for i in range(m.mesh.get_surface_count()):
-            var original=m.get_active_material(i) as StandardMaterial3D
-            if original==null: continue
-            var finish=original.duplicate() as StandardMaterial3D
-            var tag=(String(m.name)+" "+original.resource_name).to_lower()
-            if "tire" in tag or "tyre" in tag or "rubber" in tag or "sidewall" in tag:
-                finish.roughness=.86
-                finish.metallic=0.0
-            elif "rim" in tag or "spoke" in tag or "brake_disc" in tag:
-                finish.metallic=.72
-                finish.roughness=.31
-            elif "paint" in tag or "body" in tag or "hood" in tag or "fender" in tag:
-                finish.metallic=.36
-                finish.roughness=.24
-                finish.clearcoat_enabled=true
-                finish.clearcoat=.8
-                finish.clearcoat_roughness=.18
-            m.set_surface_override_material(i,finish)
-
-func finish_workshop_surfaces() -> void:
-    # Keep the original authored geometry. Replace the dirty industrial finish
-    # with clean tiled epoxy, blue lower walls and light enamel panels.
-    var mat=ShaderMaterial.new()
-    mat.shader=shell_shader
-    mat.set_shader_parameter("floor_y",service_y)
-    for entry in cut_shell.find_children("*","MeshInstance3D",true,false):
-        var mesh_instance=entry as MeshInstance3D
-        if mesh_instance.visible:
-            mesh_instance.material_override=mat
-
+# The original Cozy room is a 4 m square diorama. Preserve its authored
+# materials and details; enlarge it uniformly and use an open service apron.
 func room() -> void:
     var env=WorldEnvironment.new()
     var e=Environment.new()
     e.background_mode=Environment.BG_COLOR
-    e.background_color=Color("#c4e0ee")
+    e.background_color=Color("#a6cbd9")
     e.ambient_light_source=Environment.AMBIENT_SOURCE_COLOR
-    e.ambient_light_color=Color("#f5f5ef")
-    e.ambient_light_energy=.64
+    e.ambient_light_color=Color("#eff6ff")
+    e.ambient_light_energy=.38
     e.tonemap_mode=Environment.TONE_MAPPER_FILMIC
     env.environment=e
     add_child(env)
-    full_shell=model("workshop")
+    full_shell=model("car-workshop")
     if full_shell==null: return
-    place_on(full_shell,Vector3(3.1,0,0),-.12)
-    for door_name in ["roller_door_L","roller_door_R"]:
-        var door=full_shell.find_child(door_name,true,false) as Node3D
-        if door!=null: door.scale.y*=.035
-    service_y=sample_floor(full_shell)
-    print("Measured authored floor height: ",service_y)
-    cut_shell=full_shell.duplicate() as Node3D
-    cut_shell.name="GameplayCutaway"
-    add_child(cut_shell)
-    cut_shell.global_transform=full_shell.global_transform
-    cutaway(cut_shell,service_y)
-    full_shell.visible=false
-    finish_workshop_surfaces()
-    # A clean service platform bridges the inspection pit. Keep all working
-    # surfaces below the car and leave the right side open for the camera.
-    block("PitBridge",Vector3(0,service_y+.10,0),Vector3(3.7,.20,5.35),Color("#354f63"))
-    for x in [-1.74,1.74]:
-        block("PlatformSafetyEdge",Vector3(x,service_y+.21,0),Vector3(.09,.018,5.1),Color("#efbd3f"))
-    var lift=model("lift")
-    if lift==null: return
-    place_on(lift,Vector3(4.6,0,-4.7),service_y+.04)
-    var station=model("bench")
-    if station==null: return
-    place_on(station,Vector3(-2.9,0,-3.5),service_y+.04)
-    var trolley=model("trolley")
-    if trolley==null: return
-    sized(trolley,1.25)
-    place_on(trolley,Vector3(-2.5,0,2.15),service_y+.04)
-    var vise=model("vise")
-    if vise==null: return
-    sized(vise,.36)
-    place_on(vise,Vector3(-2.35,0,-3.5),service_y+.98)
-    var station2=model("bench")
-    if station2==null: return
-    station2.rotation_degrees.y=90
-    place_on(station2,Vector3(-3.5,0,-.7),service_y+.04)
-    # Additional authored equipment, positioned outside the interaction corridor.
-    var spare_station=model("trolley")
-    if spare_station!=null:
-        sized(spare_station,1.15)
-        place_on(spare_station,Vector3(-3.3,0,-2.2),service_y+.04)
-    # Architectural light strips provide a readable workshop silhouette.
-    for z in [-2.4,0.0,2.4]:
-        var lamp=block("WallLight",Vector3(-3.8,service_y+2.75,z),Vector3(.10,.14,1.05),Color("#fff4dc"))
-        var lm=material(Color("#fff4dc"))
-        lm.emission_enabled=true
-        lm.emission=Color("#fff4dc")
-        lm.emission_energy_multiplier=1.1
-        lamp.material_override=lm
+    full_shell.scale=Vector3.ONE*2.5
+    place_on(full_shell,Vector3(-1.6,0,-4.1),-.24)
+    var display=full_shell.find_child("car-workshop_car_display",true,false) as Node3D
+    var glass=full_shell.find_child("car-workshop_car_glass",true,false) as Node3D
+    var toolbox=full_shell.find_child("car-workshop_toolbox_display",true,false) as Node3D
+    if display==null or glass==null or toolbox==null:
+        push_error("Approved workshop hierarchy not found")
+        return
+    display.visible=false
+    glass.visible=false
+    # The separately authored cabinet can be repositioned without disturbing
+    # the merged lift, rear walls, tool board and other fixed room equipment.
+    toolbox.global_position+=Vector3(-.75,0,-.85)
+    service_y=.12
+    # Extend the same diorama forward, so the playable car, tool and tyres
+    # occupy a dedicated open bay instead of intersecting the built-in lift.
+    block("ApronFoundation",Vector3(.4,-.16,1.4),Vector3(8.8,.30,5.9),Color("#b7a58e"))
+    block("ServiceApron",Vector3(.4,.045,1.4),Vector3(8.72,.15,5.82),Color("#e1e8eb"))
+    for x in [-2.1,2.1]:
+        block("ServiceMarking",Vector3(x,.125,.65),Vector3(.055,.012,4.8),Color("#d4a635"))
+    for z in [-1.65,3.05]:
+        block("ServiceMarking",Vector3(0,.125,z),Vector3(4.2,.012,.055),Color("#d4a635"))
     var key=DirectionalLight3D.new()
     add_child(key)
-    key.rotation_degrees=Vector3(-48,-32,0)
-    key.light_energy=.72
+    key.rotation_degrees=Vector3(-47,-32,0)
+    key.light_energy=.63
     key.shadow_enabled=true
-    spot(Vector3(2.4,service_y+3.6,2.1),Color("#f1f7ff"),.70,9)
-    spot(Vector3(-2.2,service_y+3.4,-2.6),Color("#fff1d9"),.55,8)
-    spot(Vector3(-1.0,service_y+2.8,3.2),Color("#c5e5ff"),.65,7)
+    key.directional_shadow_max_distance=24.0
+    spot(Vector3(3.1,4.1,3.2),Color("#fff4df"),.45,11)
+    spot(Vector3(-3.3,3.4,-1.8),Color("#d9edff"),.30,11)
+    print("COZY ROOM: display car removed, cabinet relocated, open service apron installed")
+
+func prepare_cozy_car() -> bool:
+    var prefix: String=VEHICLES[vehicle_index]
+    for suffix in ["fl","fr","rl","rr"]:
+        var part=car.find_child(prefix+"_wheel_"+suffix,true,false) as Node3D
+        if part==null:
+            push_error("Missing independent Cozy wheel "+suffix)
+            return false
+        part.name="wheel_"+suffix.to_upper()
+    return true
 
 func _ready() -> void:
     var prefs=ConfigFile.new()
     if prefs.load("user://carfixivo_vehicle.cfg")==OK:
-        vehicle_index=clampi(int(prefs.get_value("garage","vehicle",2)),0,VEHICLES.size()-1)
+        vehicle_index=clampi(int(prefs.get_value("garage","vehicle",0)),0,VEHICLES.size()-1)
     for arg in OS.get_cmdline_user_args():
         if arg.begins_with("--vehicle="):
             vehicle_index=clampi(int(arg.trim_prefix("--vehicle=")),0,VEHICLES.size()-1)
@@ -336,12 +255,11 @@ func _ready() -> void:
     room()
     car=model(VEHICLES[vehicle_index])
     if car==null: return
-    if vehicle_index==2 and not prepare_spectral():
+    if not prepare_cozy_car():
         get_tree().quit(3)
         return
-    polish_vehicle(car)
-    sized(car,4.55)
-    place_on(car,Vector3.ZERO,service_y+.24)
+    sized(car,4.15)
+    place_on(car,Vector3(0,0,.65),service_y+.025)
     for n in WHEEL_NAMES:
         var w=car.find_child(n,true,false) as Node3D
         if w==null or bounds(w).size.length()<.1:
@@ -360,21 +278,20 @@ func _ready() -> void:
     var thickness=b.end.x-socket.x
     var radius=maxf(b.size.y,b.size.z)*.5
     wheel_face=socket+outward*(thickness+.026)
-    if vehicle_index==2:
-        hub=service_brakes[String(wheel.name)] as Node3D
-    else:
-        hub=model("hub")
-        sized(hub,radius*1.55)
-        hub.rotation_degrees.z=90
-        hub.position=socket-outward*.03
+    hub=model("hub")
+    sized(hub,radius*1.48)
+    hub.rotation_degrees.z=90
+    hub.position=socket-outward*.03
     # Independent replacement mesh; no changes to body or other wheels.
     replacement=wheel.duplicate() as Node3D
     replacement.name="ReplacementWheel"
     add_child(replacement)
     replacement.global_transform=wheel_original
-    old_tray=socket+Vector3(1.2,-.3,-1.55)
-    new_tray=socket+Vector3(1.25,-.3,1.5)
-    tool_home=socket+Vector3(1.1,.42,-.95)
+    old_tray=socket+Vector3(1.1,0,-1.35)
+    new_tray=socket+Vector3(1.15,0,1.35)
+    tool_home=socket+Vector3(1.0,.55,-.80)
+    old_tray.y=service_y+radius+.10
+    new_tray.y=service_y+radius+.10
     replacement.global_position=new_tray
     replacement.visible=false
     ratchet=model("ratchet")
@@ -426,15 +343,15 @@ func _ready() -> void:
     if testing: review()
 
 func camera_wide() -> void:
-    cam.position=Vector3(7.0,service_y+3.35,6.0)
-    cam.look_at(Vector3(.15,service_y+1.0,0))
-    cam.size=5.1
+    cam.position=Vector3(7.4,service_y+3.9,7.0)
+    cam.look_at(Vector3(-.30,service_y+1.0,-.45))
+    cam.size=5.9
 
 func camera_close() -> void:
     # Keep the vehicle wheel, the real tool, and both part trays in frame.
     cam.position=socket+Vector3(5.3,1.25,.28)
     cam.look_at(socket+Vector3(.45,.0,0))
-    cam.size=3.35
+    cam.size=3.15
 
 func panel_style(bg: Color) -> StyleBoxFlat:
     var st=StyleBoxFlat.new()
@@ -719,16 +636,13 @@ func require(ok: bool, reason: String) -> bool:
 func review() -> void:
     await get_tree().process_frame
     # Actual exterior establishing image, then restore the interior gameplay camera.
-    full_shell.visible=true
-    cut_shell.visible=false
-    cam.position=Vector3(19,12,18)
-    cam.look_at(Vector3(3.1,2.1,0))
-    cam.size=16.5
+    cam.position=Vector3(17,12,15)
+    cam.look_at(Vector3(-1.1,1.4,-2.2))
+    cam.size=14.0
     await capture("00-workshop-exterior")
-    full_shell.visible=false
-    cut_shell.visible=true
     camera_wide()
     if not await visible_pixels([car,wheel],18000,"inspection_car"): return
+    if not await visible_pixels([full_shell],8000,"workshop_background"): return
     await capture("01-inspection")
     press(cam.unproject_position(socket))
     if not require(phase==1,"Inspection hit failed"): return
