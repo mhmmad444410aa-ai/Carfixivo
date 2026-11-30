@@ -187,50 +187,107 @@ func cutaway(shell: Node3D, floor_y: float) -> void:
 # move as a group. Brakes and suspension remain attached to the vehicle.
 # The original Cozy room is a 4 m square diorama. Preserve its authored
 # materials and details; enlarge it uniformly and use an open service apron.
+# Retain the approved PBR maps. Suppress excess emission and reduce albedo
+# instead of replacing the authored materials with a flat colour.
+func balance_materials(root: Node3D, factor: float) -> void:
+    for entry in root.find_children("*","MeshInstance3D",true,false):
+        var m=entry as MeshInstance3D
+        if m.mesh==null: continue
+        for i in range(m.mesh.get_surface_count()):
+            var original=m.get_active_material(i) as StandardMaterial3D
+            if original==null: continue
+            var finish=original.duplicate() as StandardMaterial3D
+            var c=finish.albedo_color
+            finish.albedo_color=Color(c.r*factor,c.g*factor,c.b*factor,c.a)
+            finish.emission_enabled=false
+            m.set_surface_override_material(i,finish)
+
+# Remove triangles fully enclosed by the display vehicle's measured bounds
+# if a duplicate was baked into the authored room. Keep the rest of the mesh.
+func remove_baked_display(body: MeshInstance3D, region: AABB) -> void:
+    var src=body.mesh
+    var clipped=ArrayMesh.new()
+    var removed=0
+    for si in range(src.get_surface_count()):
+        var arr=src.surface_get_arrays(si)
+        var verts: PackedVector3Array=arr[Mesh.ARRAY_VERTEX]
+        var indices=PackedInt32Array()
+        if arr[Mesh.ARRAY_INDEX]!=null: indices=arr[Mesh.ARRAY_INDEX]
+        if indices.is_empty():
+            indices.resize(verts.size())
+            for i in range(verts.size()): indices[i]=i
+        var kept=PackedInt32Array()
+        for i in range(0,indices.size()-2,3):
+            var p=body.global_transform*verts[indices[i]]
+            var q=body.global_transform*verts[indices[i+1]]
+            var r=body.global_transform*verts[indices[i+2]]
+            if region.has_point(p) and region.has_point(q) and region.has_point(r):
+                removed+=1
+                continue
+            kept.append(indices[i])
+            kept.append(indices[i+1])
+            kept.append(indices[i+2])
+        if kept.is_empty(): continue
+        arr[Mesh.ARRAY_INDEX]=kept
+        clipped.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES,arr)
+        clipped.surface_set_material(clipped.get_surface_count()-1,src.surface_get_material(si))
+    if removed>0 and clipped.get_surface_count()>0:
+        body.mesh=clipped
+    print("DISPLAY REGION: removed ",removed," merged triangles")
+
 func room() -> void:
     var env=WorldEnvironment.new()
     var e=Environment.new()
     e.background_mode=Environment.BG_COLOR
-    e.background_color=Color("#a6cbd9")
+    e.background_color=Color("#9ebfcb")
     e.ambient_light_source=Environment.AMBIENT_SOURCE_COLOR
-    e.ambient_light_color=Color("#eff6ff")
-    e.ambient_light_energy=.38
+    e.ambient_light_color=Color("#e5efff")
+    e.ambient_light_energy=.32
     e.tonemap_mode=Environment.TONE_MAPPER_FILMIC
+    e.tonemap_exposure=.85
     env.environment=e
     add_child(env)
     full_shell=model("car-workshop")
     if full_shell==null: return
-    full_shell.scale=Vector3.ONE*2.5
-    place_on(full_shell,Vector3(-1.6,0,-4.1),-.24)
+    # Reduce the old 10 m diorama to 6.2 m; keep all fixed props behind the car.
+    full_shell.scale=Vector3.ONE*1.55
+    place_on(full_shell,Vector3(-4.95,0,-.75),-.18)
     var display=full_shell.find_child("car-workshop_car_display",true,false) as Node3D
     var glass=full_shell.find_child("car-workshop_car_glass",true,false) as Node3D
     var toolbox=full_shell.find_child("car-workshop_toolbox_display",true,false) as Node3D
-    if display==null or glass==null or toolbox==null:
+    var body=full_shell.find_child("car-workshop_body",true,false) as MeshInstance3D
+    if display==null or glass==null or toolbox==null or body==null:
         push_error("Approved workshop hierarchy not found")
+        get_tree().quit(2)
         return
-    display.visible=false
-    glass.visible=false
-    # The separately authored cabinet can be repositioned without disturbing
-    # the merged lift, rear walls, tool board and other fixed room equipment.
-    toolbox.global_position+=Vector3(-.75,0,-.85)
+    var display_bounds=bounds(display).merge(bounds(glass)).grow(.025)
+    remove_baked_display(body,display_bounds)
+    display.get_parent().remove_child(display)
+    display.free()
+    glass.get_parent().remove_child(glass)
+    glass.free()
+    toolbox.global_position+=Vector3(-.28,0,-.42)
+    var edge=bounds(full_shell).end.x
+    if edge> -1.85:
+        full_shell.global_position.x-=edge+1.85
+    balance_materials(full_shell,.80)
     service_y=.12
-    # Extend the same diorama forward, so the playable car, tool and tyres
-    # occupy a dedicated open bay instead of intersecting the built-in lift.
-    block("ApronFoundation",Vector3(.4,-.16,1.4),Vector3(8.8,.30,5.9),Color("#b7a58e"))
-    block("ServiceApron",Vector3(.4,.045,1.4),Vector3(8.72,.15,5.82),Color("#e1e8eb"))
-    for x in [-2.1,2.1]:
-        block("ServiceMarking",Vector3(x,.125,.65),Vector3(.055,.012,4.8),Color("#d4a635"))
-    for z in [-1.65,3.05]:
-        block("ServiceMarking",Vector3(0,.125,z),Vector3(4.2,.012,.055),Color("#d4a635"))
+    block("ApronFoundation",Vector3(1.0,-.16,.45),Vector3(5.8,.30,7.25),Color("#8c9ba0"))
+    var floor=block("ServiceApron",Vector3(1.0,.045,.45),Vector3(5.76,.15,7.20),Color("#a9bdc6"))
+    floor.material_override=material(Color("#a9bdc6"),.05,.72)
+    for x in [-1.52,2.9]:
+        block("ServiceMarking",Vector3(x,.125,.45),Vector3(.055,.012,5.7),Color("#cf9b37"))
+    for z in [-2.4,3.3]:
+        block("ServiceMarking",Vector3(.69,.125,z),Vector3(4.42,.012,.055),Color("#cf9b37"))
     var key=DirectionalLight3D.new()
     add_child(key)
-    key.rotation_degrees=Vector3(-47,-32,0)
-    key.light_energy=.63
+    key.rotation_degrees=Vector3(-49,-38,0)
+    key.light_energy=.46
     key.shadow_enabled=true
     key.directional_shadow_max_distance=24.0
-    spot(Vector3(3.1,4.1,3.2),Color("#fff4df"),.45,11)
-    spot(Vector3(-3.3,3.4,-1.8),Color("#d9edff"),.30,11)
-    print("COZY ROOM: display car removed, cabinet relocated, open service apron installed")
+    spot(Vector3(3.0,4.1,3.2),Color("#fff4df"),.22,11)
+    spot(Vector3(-2.7,3.4,-1.8),Color("#d9edff"),.18,11)
+    print("COZY ROOM: removed display nodes; room right edge ",bounds(full_shell).end.x)
 
 func prepare_cozy_car() -> bool:
     var prefix: String=VEHICLES[vehicle_index]
@@ -258,8 +315,9 @@ func _ready() -> void:
     if not prepare_cozy_car():
         get_tree().quit(3)
         return
-    sized(car,4.15)
-    place_on(car,Vector3(0,0,.65),service_y+.025)
+    sized(car,4.8)
+    place_on(car,Vector3(0,0,.45),service_y+.025)
+    balance_materials(car,.90)
     for n in WHEEL_NAMES:
         var w=car.find_child(n,true,false) as Node3D
         if w==null or bounds(w).size.length()<.1:
@@ -343,15 +401,15 @@ func _ready() -> void:
     if testing: review()
 
 func camera_wide() -> void:
-    cam.position=Vector3(7.4,service_y+3.9,7.0)
-    cam.look_at(Vector3(-.30,service_y+1.0,-.45))
-    cam.size=5.9
+    cam.position=Vector3(7.8,service_y+3.4,6.8)
+    cam.look_at(Vector3(-.45,service_y+1.02,.35))
+    cam.size=4.95
 
 func camera_close() -> void:
     # Keep the vehicle wheel, the real tool, and both part trays in frame.
     cam.position=socket+Vector3(5.3,1.25,.28)
     cam.look_at(socket+Vector3(.45,.0,0))
-    cam.size=3.15
+    cam.size=3.40
 
 func panel_style(bg: Color) -> StyleBoxFlat:
     var st=StyleBoxFlat.new()
@@ -597,8 +655,22 @@ func _unhandled_input(event: InputEvent) -> void:
 func capture(name: String) -> void:
     await get_tree().process_frame
     await RenderingServer.frame_post_draw
-    var err=get_viewport().get_texture().get_image().save_png(capture_dir+"/"+name+".png")
+    var image=get_viewport().get_texture().get_image()
+    var err=image.save_png(capture_dir+"/"+name+".png")
     assert(err==OK,"Could not save actual viewport")
+    if name=="00-workshop-exterior": return
+    var white=0
+    var sampled=0
+    for y in range(108,mini(595,image.get_height()),3):
+        for x in range(24,mini(1256,image.get_width()),3):
+            var c=image.get_pixel(x,y)
+            if minf(c.r,minf(c.g,c.b))>=.96: white+=1
+            sampled+=1
+    var fraction=float(white)/maxi(1,sampled)
+    print("EXPOSURE ",name,": ",fraction)
+    if fraction>.18:
+        push_error("Too much near-white clipping in "+name)
+        get_tree().quit(7)
 
 # Pixel-difference visibility test: compare the actual rendered view with
 # the target hidden. Projected hit locations alone cannot prove visibility.
@@ -637,11 +709,13 @@ func review() -> void:
     await get_tree().process_frame
     # Actual exterior establishing image, then restore the interior gameplay camera.
     cam.position=Vector3(17,12,15)
-    cam.look_at(Vector3(-1.1,1.4,-2.2))
-    cam.size=14.0
+    cam.look_at(Vector3(-2.1,1.2,-.4))
+    cam.size=9.6
     await capture("00-workshop-exterior")
     camera_wide()
-    if not await visible_pixels([car,wheel],18000,"inspection_car"): return
+    if not require(full_shell.find_child("car-workshop_car_display",true,false)==null and full_shell.find_child("car-workshop_car_glass",true,false)==null,"Display car nodes still present"): return
+    if not require(bounds(full_shell).end.x<bounds(car).position.x-.20,"Workshop equipment intrudes into service corridor"): return
+    if not await visible_pixels([car,wheel],90000,"inspection_car"): return
     if not await visible_pixels([full_shell],8000,"workshop_background"): return
     await capture("01-inspection")
     press(cam.unproject_position(socket))
