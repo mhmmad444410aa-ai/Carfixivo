@@ -1,0 +1,44 @@
+name: 3D repair vertical slice
+on:
+  push:
+    branches: [external-art-rebuild]
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  vertical-slice:
+    runs-on: ubuntu-latest
+    timeout-minutes: 12
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - name: Import actual licensed models
+        run: |
+          set -euo pipefail
+          npm install --prefix /tmp/carfixivo-gltf @gltf-transform/cli@4.5.0
+          python3 tools/import_3d_slice.py
+      - name: Prepare Godot and software renderer
+        run: |
+          set -euo pipefail
+          sudo apt-get update -qq
+          sudo apt-get install -y xvfb libgl1-mesa-dri
+          curl -fL --retry 3 https://github.com/godotengine/godot-builds/releases/download/4.6-stable/Godot_v4.6-stable_linux.x86_64.zip -o /tmp/godot.zip
+          unzip -q /tmp/godot.zip -d /tmp/godot
+      - name: Import and test actual 3D interaction
+        run: |
+          set -euo pipefail
+          GODOT=/tmp/godot/Godot_v4.6-stable_linux.x86_64
+          "$GODOT" --headless --path . --editor --import --quit 2>&1 | tee review_output/import.log
+          if grep -E 'SCRIPT ERROR|Parse Error|^ERROR:' review_output/import.log; then exit 1; fi
+          timeout 65 xvfb-run -a -s "-screen 0 1280x720x24" "$GODOT" --path . --rendering-method gl_compatibility --audio-driver Dummy --resolution 1280x720 -- --review="$PWD/review_output" 2>&1 | tee review_output/gameplay.log
+          if grep -E 'SCRIPT ERROR|Parse Error|^ERROR:' review_output/gameplay.log; then exit 1; fi
+          grep -F 'PASS: actual projected 3D interaction' review_output/gameplay.log
+          for n in 01-inspection 02-loosen 03-exposed-hub 04-refit 05-service-complete; do test -s "review_output/$n.png"; done
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: actual-3d-repair-gameplay-review
+          path: review_output/
+          if-no-files-found: error
