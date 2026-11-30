@@ -640,6 +640,16 @@ func ui() -> void:
     style_button(replay,Color("#31896f"))
     replay.pressed.connect(func(): get_tree().reload_current_scene())
     replay.visible=false
+    var wash_button=Button.new()
+    wash_button.text="Car wash"
+    wash_button.icon=load("res://assets/ui/water.svg")
+    wash_button.expand_icon=true
+    hud_root.add_child(wash_button)
+    wash_button.position=Vector2(1040,165)
+    wash_button.size=Vector2(220,55)
+    style_button(wash_button,Color("#277e91"))
+    wash_button.pressed.connect(func(): get_tree().change_scene_to_file("res://scenes/WashBay.tscn"))
+    wash_button.visible=not testing
 
 func update_ui() -> void:
     var messages=["Touch the marked wheel","Drag and hold on each bolt","Move the old tyre to USED","Fit the NEW tyre on the hub","Hold on every bolt to tighten","Excellent work!"]
