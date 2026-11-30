@@ -650,6 +650,16 @@ func ui() -> void:
     style_button(wash_button,Color("#277e91"))
     wash_button.pressed.connect(func(): get_tree().change_scene_to_file("res://scenes/WashBay.tscn"))
     wash_button.visible=not testing
+    var paint_button=Button.new()
+    paint_button.text="Paint shop"
+    paint_button.icon=load("res://assets/ui/paint.svg")
+    paint_button.expand_icon=true
+    hud_root.add_child(paint_button)
+    paint_button.position=Vector2(1040,231)
+    paint_button.size=Vector2(220,55)
+    style_button(paint_button,Color("#80549f"))
+    paint_button.pressed.connect(func(): get_tree().change_scene_to_file("res://scenes/PaintBay.tscn"))
+    paint_button.visible=not testing
 
 func update_ui() -> void:
     var messages=["Touch the marked wheel","Drag and hold on each bolt","Move the old tyre to USED","Fit the NEW tyre on the hub","Hold on every bolt to tighten","Excellent work!"]

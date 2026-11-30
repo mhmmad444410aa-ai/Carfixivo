@@ -473,6 +473,13 @@ func create_hud() -> void:
     bay.style_button(restart,Color("#31896f"))
     restart.pressed.connect(func(): get_tree().reload_current_scene())
     restart.visible=false
+    var paint_button=Button.new()
+    root.add_child(paint_button)
+    paint_button.text="Paint shop"
+    paint_button.position=Vector2(18,169)
+    paint_button.size=Vector2(216,53)
+    bay.style_button(paint_button,Color("#80549f"))
+    paint_button.pressed.connect(func(): get_tree().change_scene_to_file("res://scenes/PaintBay.tscn"))
 
 func refresh() -> void:
     var labels=["RINSE THE DIRT","SCRUB WITH SPONGE","RINSE THE FOAM"]

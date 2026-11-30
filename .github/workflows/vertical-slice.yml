@@ -8,7 +8,7 @@ permissions:
 jobs:
   vertical-slice:
     runs-on: ubuntu-latest
-    timeout-minutes: 30
+    timeout-minutes: 40
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
@@ -52,6 +52,16 @@ jobs:
             for n in 01-dirty 02-spray 02b-runoff 03-foam 04-second-side 05-clean; do test -s "review_output/wash/$folder/$n.png"; done
           done
           python3 tools/wash_sheet.py
+          for vehicle in 0 1; do
+            if [ "$vehicle" = 0 ]; then folder=compact; else folder=coupe; fi
+            mkdir -p "review_output/paint/$folder"
+            timeout 300 xvfb-run -a -s "-screen 0 1280x720x24" "$GODOT" --path . --rendering-method gl_compatibility --audio-driver Dummy --resolution 1280x720 res://scenes/PaintBay.tscn -- --vehicle="$vehicle" --paint-review="$PWD/review_output/paint/$folder" 2>&1 | tee "review_output/paint/$folder/gameplay.log"
+            if grep -E 'SCRIPT ERROR|Parse Error|^ERROR:' "review_output/paint/$folder/gameplay.log"; then exit 1; fi
+            grep -F 'PASS: selective progressive paint' "review_output/paint/$folder/gameplay.log"
+            test -s "review_output/paint/$folder/paint-report.json"
+            for n in 01-original 02-spray 03-second-side 04-finished; do test -s "review_output/paint/$folder/$n.png"; done
+          done
+          python3 tools/paint_sheet.py
       - uses: actions/upload-artifact@v4
         if: always()
         with:
