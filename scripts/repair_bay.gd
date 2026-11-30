@@ -204,10 +204,28 @@ func balance_materials(root: Node3D, factor: float) -> void:
 
 # Remove triangles fully enclosed by the display vehicle's measured bounds
 # if a duplicate was baked into the authored room. Keep the rest of the mesh.
+func vertex_key(p: Vector3) -> String:
+    return "%d,%d,%d"%[roundi(p.x*1000),roundi(p.y*1000),roundi(p.z*1000)]
+
+func component_root(parents: Array[int], i: int) -> int:
+    while parents[i]!=i:
+        parents[i]=parents[parents[i]]
+        i=parents[i]
+    return i
+
+func join_components(parents: Array[int], a: int, b: int) -> void:
+    var ar=component_root(parents,a)
+    var br=component_root(parents,b)
+    if ar!=br: parents[br]=ar
+
+# Weld positional duplicates across material/UV seams, then remove complete
+# disconnected display-vehicle components. Never slice a car into fragments.
 func remove_baked_display(body: MeshInstance3D, region: AABB) -> void:
     var src=body.mesh
-    var clipped=ArrayMesh.new()
-    var removed=0
+    var parents: Array[int]=[]
+    var records: Array[Dictionary]=[]
+    var vertex_owner: Dictionary={}
+    var surfaces: Array[Dictionary]=[]
     for si in range(src.get_surface_count()):
         var arr=src.surface_get_arrays(si)
         var verts: PackedVector3Array=arr[Mesh.ARRAY_VERTEX]
@@ -216,24 +234,68 @@ func remove_baked_display(body: MeshInstance3D, region: AABB) -> void:
         if indices.is_empty():
             indices.resize(verts.size())
             for i in range(verts.size()): indices[i]=i
-        var kept=PackedInt32Array()
+        var first=records.size()
         for i in range(0,indices.size()-2,3):
-            var p=body.global_transform*verts[indices[i]]
-            var q=body.global_transform*verts[indices[i+1]]
-            var r=body.global_transform*verts[indices[i+2]]
-            if region.has_point(p) and region.has_point(q) and region.has_point(r):
+            var points: Array[Vector3]=[]
+            var id=records.size()
+            parents.append(id)
+            for j in range(3):
+                var p=body.global_transform*verts[indices[i+j]]
+                points.append(p)
+                var key=vertex_key(p)
+                if vertex_owner.has(key): join_components(parents,id,int(vertex_owner[key]))
+                else: vertex_owner[key]=id
+            records.append({"points":points})
+        surfaces.append({"arr":arr,"idx":indices,"first":first,"material":src.surface_get_material(si)})
+    var stats: Dictionary={}
+    var search=region.grow(.32)
+    search.position.y=region.position.y-.12
+    search.size.y=region.size.y+.52
+    for i in range(records.size()):
+        var root=component_root(parents,i)
+        var points: Array=records[i]["points"]
+        var data: Dictionary=stats.get(root,{"bounds":AABB(points[0],Vector3.ZERO),"triangles":0,"core":0,"near":0})
+        var bb: AABB=data["bounds"]
+        for p in points: bb=bb.expand(p)
+        data["bounds"]=bb
+        data["triangles"]+=1
+        var center: Vector3=(points[0]+points[1]+points[2])/3.0
+        if region.has_point(center): data["core"]+=1
+        if search.has_point(center): data["near"]+=1
+        stats[root]=data
+    var rejected: Dictionary={}
+    for root in stats:
+        var data: Dictionary=stats[root]
+        var bb: AABB=data["bounds"]
+        var count=float(data["triangles"])
+        var near_fraction=float(data["near"])/count
+        var core_fraction=float(data["core"])/count
+        # Keep structural meshes (floor, walls and full-height lift posts).
+        # A bounded car component may extend beyond the original display AABB.
+        var bounded=bb.size.x<=search.size.x*1.12 and bb.size.z<=search.size.z*1.12 and bb.size.y<=search.size.y*1.12
+        if bounded and near_fraction>=.72 and (core_fraction>=.06 or search.has_point(bb.get_center())):
+            rejected[root]=true
+            print("DISPLAY COMPONENT removed: ",bb," triangles=",data["triangles"])
+    var clipped=ArrayMesh.new()
+    var removed=0
+    for surface in surfaces:
+        var arr: Array=surface["arr"]
+        var idx: PackedInt32Array=surface["idx"]
+        var kept=PackedInt32Array()
+        for i in range(0,idx.size()-2,3):
+            var id=int(surface["first"])+int(i/3)
+            if rejected.has(component_root(parents,id)):
                 removed+=1
-                continue
-            kept.append(indices[i])
-            kept.append(indices[i+1])
-            kept.append(indices[i+2])
+            else:
+                for j in range(3): kept.append(idx[i+j])
         if kept.is_empty(): continue
         arr[Mesh.ARRAY_INDEX]=kept
         clipped.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES,arr)
-        clipped.surface_set_material(clipped.get_surface_count()-1,src.surface_get_material(si))
+        clipped.surface_set_material(clipped.get_surface_count()-1,surface["material"])
     if removed>0 and clipped.get_surface_count()>0:
         body.mesh=clipped
-    print("DISPLAY REGION: removed ",removed," merged triangles")
+    print("DISPLAY REGION: removed ",removed," merged triangles in ",rejected.size()," whole components")
+    print("DISPLAY MEASURED BOUNDS ",region," search ",search)
 
 func room() -> void:
     var env=WorldEnvironment.new()
@@ -266,6 +328,8 @@ func room() -> void:
     display.free()
     glass.get_parent().remove_child(glass)
     glass.free()
+    assert(full_shell.find_child("car-workshop_car_display",true,false)==null)
+    assert(full_shell.find_child("car-workshop_car_glass",true,false)==null)
     toolbox.global_position+=Vector3(-.28,0,-.42)
     var edge=bounds(full_shell).end.x
     if edge> -1.85:
