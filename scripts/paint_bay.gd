@@ -7,6 +7,8 @@ const MATERIALS=preload("res://scripts/vehicle_materials.gd")
 const RES=128
 const COLORS=[Color("#e44d50"),Color("#3e83da"),Color("#f4b641"),Color("#35ad82"),Color("#9f68d9"),Color("#e98749"),Color("#ed78a7"),Color("#445365")]
 var bay
+var touch_router=preload("res://scripts/touch_router.gd").new()
+var touch_root: Control
 var car: Node3D
 var body: MeshInstance3D
 var cam: Camera3D
@@ -70,6 +72,7 @@ func _ready() -> void:
     bay.ready_ok=false
     bay.set_process(false)
     bay.set_process_unhandled_input(false)
+    bay.set_process_input(false)
     bay.hud_root.visible=false
     bay.guide.visible=false
     bay.hub.visible=false
@@ -435,6 +438,7 @@ func create_hud() -> void:
     var layer=CanvasLayer.new()
     add_child(layer)
     var root=Control.new()
+    touch_root=root
     layer.add_child(root)
     root.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
     root.mouse_filter=Control.MOUSE_FILTER_IGNORE
@@ -450,34 +454,40 @@ func create_hud() -> void:
     bay.hud_label(stack,"3D PAINT SHOP",17,Color("#e9d7ff"))
     var right=bay.hud_panel(root,Vector2(920,16),Vector2(340,74),Color("#584477"))
     status=bay.hud_label(right,"",22,Color("#ffdf83"))
-    var footer=bay.hud_panel(root,Vector2(206,536),Vector2(868,174),Color("#584477"))
+    var footer=bay.hud_panel(root,Vector2(245,605),Vector2(800,97),Color("#584477"))
     var v=VBoxContainer.new()
     footer.add_child(v)
     v.mouse_filter=Control.MOUSE_FILTER_IGNORE
     instruction=bay.hud_label(v,"Choose a paint colour",23)
     instruction.horizontal_alignment=HORIZONTAL_ALIGNMENT_CENTER
-    var colours=HBoxContainer.new()
-    v.add_child(colours)
-    colours.alignment=BoxContainer.ALIGNMENT_CENTER
+    # Compact palette in the side rail: four rows of two large colour tiles.
+    var palette=bay.hud_panel(root,Vector2(18,274),Vector2(208,214),Color("#584477"))
+    var colours=GridContainer.new()
+    palette.add_child(colours)
+    colours.columns=2
     colours.mouse_filter=Control.MOUSE_FILTER_IGNORE
-    colours.add_theme_constant_override("separation",10)
+    colours.add_theme_constant_override("h_separation",8)
+    colours.add_theme_constant_override("v_separation",6)
     for i in range(COLORS.size()):
         var b=Button.new()
         colours.add_child(b)
-        b.custom_minimum_size=Vector2(79,46)
+        b.name="Swatch"+str(i)
+        b.custom_minimum_size=Vector2(77,42)
         bay.style_button(b,COLORS[i])
         b.add_theme_stylebox_override("disabled",bay.panel_style(COLORS[i]))
         b.add_theme_color_override("font_disabled_color",Color.WHITE)
         b.pressed.connect(func(): choose_color(i))
         swatches.append(b)
-    var finish_row=HBoxContainer.new()
-    v.add_child(finish_row)
-    finish_row.alignment=BoxContainer.ALIGNMENT_CENTER
+    var finish_panel=bay.hud_panel(root,Vector2(18,503),Vector2(208,196),Color("#584477"))
+    var finish_row=VBoxContainer.new()
+    finish_panel.add_child(finish_row)
     finish_row.mouse_filter=Control.MOUSE_FILTER_IGNORE
+    finish_row.add_theme_constant_override("separation",4)
     for i in range(STORE.FINISHES.size()):
         var b=Button.new()
         finish_row.add_child(b)
-        b.custom_minimum_size=Vector2(146,32)
+        b.name="Finish"+str(i)
+        b.custom_minimum_size=Vector2(165,37)
         b.text=STORE.FINISHES[i]
         b.add_theme_font_size_override("font_size",16)
         b.pressed.connect(func(): choose_finish(i))
@@ -488,19 +498,12 @@ func create_hud() -> void:
     progress.show_percentage=false
     progress.custom_minimum_size=Vector2(0,12)
     progress.mouse_filter=Control.MOUSE_FILTER_IGNORE
-    var back=Button.new()
-    root.add_child(back)
-    back.text="Car wash"
-    back.position=Vector2(18,104)
-    back.size=Vector2(185,53)
-    bay.style_button(back,Color("#277e91"))
+    var back: Button=bay.rail_button(root,"Wash","Car wash","water",0,Color("#198d9c"))
     back.pressed.connect(func(): get_tree().change_scene_to_file("res://scenes/WashBay.tscn"))
-    replay=Button.new()
-    root.add_child(replay)
-    replay.text="Paint again"
-    replay.position=Vector2(1035,105)
-    replay.size=Vector2(225,53)
-    bay.style_button(replay,Color("#31896f"))
+    var repair_button: Button=bay.rail_button(root,"Repair","Tyre service","wrench",1,Color("#246ca8"))
+    repair_button.pressed.connect(func(): get_tree().change_scene_to_file("res://scenes/RepairBay.tscn"))
+    replay=bay.rail_button(root,"Replay","Paint again","done",3,Color("#31896f"))
+    replay.position=Vector2(1035,112)
     replay.pressed.connect(func(): get_tree().reload_current_scene())
     replay.visible=false
 
@@ -668,17 +671,13 @@ func _notification(what: int) -> void:
         release_tool()
         finger=-1
 
+func _input(e: InputEvent) -> void:
+    if review_dir!="" or touch_root==null: return
+    touch_router.route(e,touch_root,get_viewport(),grab,drag,func(_p: Vector2): release_tool())
+
 func _unhandled_input(e: InputEvent) -> void:
     if review_dir!="": return
-    if e is InputEventScreenTouch:
-        if e.pressed and finger==-1:
-            finger=e.index
-            grab(e.position)
-        elif not e.pressed and finger==e.index:
-            release_tool()
-            finger=-1
-    elif e is InputEventScreenDrag and e.index==finger: drag(e.position)
-    elif e is InputEventMouseButton and e.button_index==MOUSE_BUTTON_LEFT:
+    if e is InputEventMouseButton and e.button_index==MOUSE_BUTTON_LEFT:
         if e.pressed: grab(e.position)
         else: release_tool()
     elif e is InputEventMouseMotion: drag(e.position)

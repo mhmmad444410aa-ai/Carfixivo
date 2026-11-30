@@ -52,6 +52,7 @@ const FLOOR_SHADER = preload("res://assets/materials/service_floor.gdshader")
 var hud_step_icons: Array[PanelContainer] = []
 var hud_symbol: TextureRect
 var hud_root: Control
+var touch_router=preload("res://scripts/touch_router.gd").new()
 
 func material(c: Color, metallic: float = 0.0, roughness: float = .6) -> StandardMaterial3D:
     var m = StandardMaterial3D.new()
@@ -376,7 +377,7 @@ func prepare_cozy_car() -> bool:
 
 func _ready() -> void:
     var prefs=ConfigFile.new()
-    if prefs.load("user://carfixivo_vehicle.cfg")==OK:
+    if prefs.load(vehicle_pref_path())==OK:
         vehicle_index=clampi(int(prefs.get_value("garage","vehicle",0)),0,VEHICLES.size()-1)
     for arg in OS.get_cmdline_user_args():
         if arg.begins_with("--vehicle="):
@@ -547,11 +548,45 @@ func style_button(b: Button, colour: Color) -> void:
     b.add_theme_stylebox_override("hover",panel_style(colour.lightened(.12)))
     b.add_theme_stylebox_override("pressed",panel_style(colour.darkened(.12)))
 
+func vehicle_pref_path() -> String:
+    for arg in OS.get_cmdline_user_args():
+        if arg.begins_with("--vehicle-store="): return arg.trim_prefix("--vehicle-store=")
+    return "user://carfixivo_vehicle.cfg"
+
+# Shared vertical action rail. Large labels/icons and clear pressed feedback.
+func rail_button(root: Control,id: String,label: String,icon_name: String,index: int,colour: Color) -> Button:
+    var b=Button.new()
+    b.name=id
+    root.add_child(b)
+    b.text=label
+    b.icon=load("res://assets/ui/"+icon_name+".svg")
+    b.expand_icon=true
+    b.icon_alignment=HORIZONTAL_ALIGNMENT_LEFT
+    b.position=Vector2(18,112+index*76)
+    b.size=Vector2(208,65)
+    b.focus_mode=Control.FOCUS_NONE
+    style_button(b,colour)
+    b.add_theme_font_size_override("font_size",21)
+    b.add_theme_constant_override("icon_max_width",36)
+    b.add_theme_constant_override("h_separation",8)
+    for state in ["normal","hover","pressed","disabled"]:
+        var bg=colour if state=="normal" else (colour.lightened(.14) if state=="hover" else colour.darkened(.16))
+        var st=panel_style(bg)
+        st.set_corner_radius_all(14)
+        st.content_margin_left=10
+        st.content_margin_right=10
+        st.content_margin_top=5
+        st.content_margin_bottom=7
+        st.border_color=colour.lightened(.40)
+        st.shadow_size=3
+        b.add_theme_stylebox_override(state,st)
+    return b
+
 func next_vehicle() -> void:
     if phase!=0 or testing: return
     var prefs=ConfigFile.new()
     prefs.set_value("garage","vehicle",(vehicle_index+1)%VEHICLES.size())
-    prefs.save("user://carfixivo_vehicle.cfg")
+    prefs.save(vehicle_pref_path())
     get_tree().reload_current_scene()
 
 func icon_tex(parent: Control, name: String, size: int) -> TextureRect:
@@ -632,45 +667,17 @@ func ui() -> void:
     track.content_margin_top=0
     track.content_margin_bottom=0
     meter.add_theme_stylebox_override("background",track)
-    switch_car=Button.new()
-    switch_car.text="Change car"
-    switch_car.icon=load("res://assets/ui/car.svg")
-    switch_car.expand_icon=true
-    hud_root.add_child(switch_car)
-    switch_car.position=Vector2(18,99)
-    switch_car.size=Vector2(205,52)
-    style_button(switch_car,Color("#277e91"))
+    switch_car=rail_button(hud_root,"ChangeCar","Change car","car",0,Color("#246ca8"))
     switch_car.pressed.connect(next_vehicle)
-    replay=Button.new()
-    replay.text="Repair again"
-    replay.icon=load("res://assets/ui/done.svg")
-    replay.expand_icon=true
-    hud_root.add_child(replay)
-    replay.position=Vector2(1040,99)
-    replay.size=Vector2(220,55)
-    style_button(replay,Color("#31896f"))
-    replay.pressed.connect(func(): get_tree().reload_current_scene())
-    replay.visible=false
-    var wash_button=Button.new()
-    wash_button.text="Car wash"
-    wash_button.icon=load("res://assets/ui/water.svg")
-    wash_button.expand_icon=true
-    hud_root.add_child(wash_button)
-    wash_button.position=Vector2(1040,165)
-    wash_button.size=Vector2(220,55)
-    style_button(wash_button,Color("#277e91"))
+    var wash_button=rail_button(hud_root,"Wash","Car wash","water",1,Color("#198d9c"))
     wash_button.pressed.connect(func(): get_tree().change_scene_to_file("res://scenes/WashBay.tscn"))
     wash_button.visible=not testing
-    var paint_button=Button.new()
-    paint_button.text="Paint shop"
-    paint_button.icon=load("res://assets/ui/paint.svg")
-    paint_button.expand_icon=true
-    hud_root.add_child(paint_button)
-    paint_button.position=Vector2(1040,231)
-    paint_button.size=Vector2(220,55)
-    style_button(paint_button,Color("#80549f"))
+    var paint_button=rail_button(hud_root,"Paint","Paint shop","paint",2,Color("#8452aa"))
     paint_button.pressed.connect(func(): get_tree().change_scene_to_file("res://scenes/PaintBay.tscn"))
     paint_button.visible=not testing
+    replay=rail_button(hud_root,"Replay","Repair again","done",3,Color("#31896f"))
+    replay.pressed.connect(func(): get_tree().reload_current_scene())
+    replay.visible=false
 
 func update_ui() -> void:
     var messages=["Touch the marked wheel","Drag and hold on each bolt","Move the old tyre to USED","Fit the NEW tyre on the hub","Hold on every bolt to tighten","Excellent work!"]
@@ -801,18 +808,13 @@ func _process(delta: float) -> void:
         guide_clock+=delta
         if guide.visible: guide.scale=Vector3.ONE*(1.0+.035*sin(guide_clock*5.0))
 
+func _input(event: InputEvent) -> void:
+    if testing or not ready_ok: return
+    touch_router.route(event,hud_root,get_viewport(),press,move,release)
+
 func _unhandled_input(event: InputEvent) -> void:
-    if testing: return
-    if event is InputEventScreenTouch:
-        if event.pressed and active_touch==-1:
-            active_touch=event.index
-            press(event.position)
-        elif not event.pressed and event.index==active_touch:
-            release(event.position)
-            active_touch=-1
-    elif event is InputEventScreenDrag and event.index==active_touch:
-        move(event.position)
-    elif event is InputEventMouseButton and event.button_index==MOUSE_BUTTON_LEFT:
+    if testing or not ready_ok: return
+    if event is InputEventMouseButton and event.button_index==MOUSE_BUTTON_LEFT:
         if event.pressed: press(event.position)
         else: release(event.position)
     elif event is InputEventMouseMotion:

@@ -1,0 +1,97 @@
+extends SceneTree
+# Exercise live scenes through the viewport's native touch input path,
+# not by emitting pressed or invoking gameplay methods in the test.
+func _initialize() -> void:
+    call_deferred("run")
+
+func check(ok: bool,message: String) -> bool:
+    if not ok:
+        push_error(message)
+        quit(1)
+    return ok
+
+func touch(pos: Vector2,pressed: bool) -> void:
+    var e=InputEventScreenTouch.new()
+    e.index=0
+    e.position=pos
+    e.pressed=pressed
+    root.push_input(e,true)
+
+func slide(pos: Vector2,from: Vector2) -> void:
+    var e=InputEventScreenDrag.new()
+    e.index=0
+    e.position=pos
+    e.relative=pos-from
+    root.push_input(e,true)
+
+func tap(pos: Vector2) -> void:
+    touch(pos,true)
+    await process_frame
+    touch(pos,false)
+    await process_frame
+    await process_frame
+
+func button(name: String) -> Button:
+    var scene=current_scene
+    if scene.get("touch_root")!=null:
+        return scene.touch_root.find_child(name,true,false) as Button
+    return scene.hud_root.find_child(name,true,false) as Button
+
+func click(name: String) -> bool:
+    var b=button(name)
+    if not check(b!=null and b.is_visible_in_tree() and not b.disabled,"Missing usable button "+name): return false
+    await tap(b.get_global_rect().get_center())
+    return true
+
+func scene_ready(path: String) -> bool:
+    for i in range(180):
+        await process_frame
+        if current_scene!=null and current_scene.scene_file_path==path:
+            await process_frame
+            await process_frame
+            return true
+    return check(false,"Navigation failed to "+path)
+
+func run() -> void:
+    var repair="res://scenes/RepairBay.tscn"
+    var wash="res://scenes/WashBay.tscn"
+    var paint="res://scenes/PaintBay.tscn"
+    change_scene_to_file(repair)
+    if not await scene_ready(repair): return
+    var first=int(current_scene.vehicle_index)
+    if not await click("ChangeCar"): return
+    if not await scene_ready(repair): return
+    if not check(int(current_scene.vehicle_index)!=first,"Touch Change car failed"): return
+    var game=current_scene
+    await tap(game.cam.unproject_position(game.socket))
+    if not check(game.phase==1,"Touch wheel inspection failed"): return
+    if not await click("Wash"): return
+    if not await scene_ready(wash): return
+    game=current_scene
+    var home: Vector2=game.camera.unproject_position(game.tool.global_position)
+    var point: Vector2=game.camera.unproject_position(game.spots[0]["at"])
+    touch(home,true)
+    if not check(game.held,"Touch wash tool pickup failed"): return
+    slide(point,home)
+    touch(point,false)
+    if not check(game.visited>0 and not game.held,"Touch wash stroke or release failed"): return
+    if not await click("Paint"): return
+    if not await scene_ready(paint): return
+    game=current_scene
+    if not await click("Swatch2"): return
+    if not await click("Finish1"): return
+    if not check(game.selected==2 and game.finish_type==1,"Touch paint palette failed"): return
+    home=game.cam.unproject_position(game.gun.global_position)
+    point=game.cam.unproject_position(game.targets[0])
+    touch(home,true)
+    if not check(game.held,"Touch paint tool pickup failed"): return
+    slide(point,home)
+    await create_timer(.5).timeout
+    touch(point,false)
+    if not check(game.paint_started and game.paint_elapsed>0.0 and not game.held and not game.spray_audio.playing,"Touch paint deposition or release failed"): return
+    if not await click("Wash"): return
+    if not await scene_ready(wash): return
+    if not await click("Repair"): return
+    if not await scene_ready(repair): return
+    print("PASS: native touch navigation, change car, repair inspection, wash drag, paint palette and duration spray")
+    quit()

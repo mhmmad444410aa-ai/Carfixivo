@@ -64,6 +64,10 @@ jobs:
             for n in 01-original 02-spray 03-second-side 04-finished; do test -s "review_output/paint/$folder/$n.png"; done
           done
           python3 tools/paint_sheet.py
+          mkdir -p review_output/touch
+          timeout 180 xvfb-run -a -s "-screen 0 1280x720x24" "$GODOT" --path . --rendering-method gl_compatibility --audio-driver Dummy --resolution 1280x720 --script res://tests/touch_navigation.gd -- --vehicle-store="$PWD/review_output/touch/vehicle.cfg" --paint-store="$PWD/review_output/touch/paint.cfg" 2>&1 | tee review_output/touch/navigation.log
+          if grep -E 'SCRIPT ERROR|Parse Error|^ERROR:' review_output/touch/navigation.log; then exit 1; fi
+          grep -F 'PASS: native touch navigation' review_output/touch/navigation.log
           for vehicle in 0 1; do
             for scene in repair wash; do
               if [ "$scene" = repair ]; then path=res://scenes/RepairBay.tscn; else path=res://scenes/WashBay.tscn; fi

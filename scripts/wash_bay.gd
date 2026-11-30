@@ -2,6 +2,8 @@ extends Node3D
 # Reuse the approved physical workshop and car, never a screenshot.
 const REPAIR = preload("res://scenes/RepairBay.tscn")
 var bay
+var touch_router=preload("res://scripts/touch_router.gd").new()
+var touch_root: Control
 var camera: Camera3D
 var car: Node3D
 var surface_faces := PackedVector3Array()
@@ -57,6 +59,7 @@ func _ready() -> void:
     bay.ready_ok=false
     bay.set_process(false)
     bay.set_process_unhandled_input(false)
+    bay.set_process_input(false)
     bay.hud_root.visible=false
     bay.guide.visible=false
     bay.hub.visible=false
@@ -433,6 +436,7 @@ func create_hud() -> void:
     var layer=CanvasLayer.new()
     add_child(layer)
     var root=Control.new()
+    touch_root=root
     layer.add_child(root)
     root.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
     root.mouse_filter=Control.MOUSE_FILTER_IGNORE
@@ -467,28 +471,13 @@ func create_hud() -> void:
     hud_progress.max_value=6
     hud_progress.mouse_filter=Control.MOUSE_FILTER_IGNORE
     hud_progress.add_theme_stylebox_override("fill",bay.panel_style(Color("#69c995")))
-    var back=Button.new()
-    root.add_child(back)
-    back.text="Tyre service"
-    back.position=Vector2(18,104)
-    back.size=Vector2(216,53)
-    bay.style_button(back,Color("#277e91"))
+    var back: Button=bay.rail_button(root,"Repair","Tyre service","wrench",0,Color("#246ca8"))
     back.pressed.connect(func(): get_tree().change_scene_to_file("res://scenes/RepairBay.tscn"))
-    restart=Button.new()
-    root.add_child(restart)
-    restart.text="Wash again"
-    restart.position=Vector2(1030,104)
-    restart.size=Vector2(230,55)
-    bay.style_button(restart,Color("#31896f"))
+    var paint_button: Button=bay.rail_button(root,"Paint","Paint shop","paint",1,Color("#8452aa"))
+    paint_button.pressed.connect(func(): get_tree().change_scene_to_file("res://scenes/PaintBay.tscn"))
+    restart=bay.rail_button(root,"Replay","Wash again","done",2,Color("#31896f"))
     restart.pressed.connect(func(): get_tree().reload_current_scene())
     restart.visible=false
-    var paint_button=Button.new()
-    root.add_child(paint_button)
-    paint_button.text="Paint shop"
-    paint_button.position=Vector2(18,169)
-    paint_button.size=Vector2(216,53)
-    bay.style_button(paint_button,Color("#80549f"))
-    paint_button.pressed.connect(func(): get_tree().change_scene_to_file("res://scenes/PaintBay.tscn"))
 
 func refresh() -> void:
     var labels=["RINSE THE DIRT","SCRUB WITH SPONGE","RINSE THE FOAM"]
@@ -638,22 +627,16 @@ func _process(delta: float) -> void:
     advance_runoff()
     if review_dir=="": update_spray()
 
+func _input(e: InputEvent) -> void:
+    if review_dir!="" or touch_root==null: return
+    touch_router.route(e,touch_root,get_viewport(),grab,drag,func(_p: Vector2): drop_tool())
+
 func _unhandled_input(e: InputEvent) -> void:
     if review_dir!="": return
-    if e is InputEventScreenTouch:
-        if e.pressed and finger==-1:
-            finger=e.index
-            grab(e.position)
-        elif not e.pressed and finger==e.index:
-            drop_tool()
-            finger=-1
-    elif e is InputEventScreenDrag and e.index==finger:
-        drag(e.position)
-    elif e is InputEventMouseButton and e.button_index==MOUSE_BUTTON_LEFT:
+    if e is InputEventMouseButton and e.button_index==MOUSE_BUTTON_LEFT:
         if e.pressed: grab(e.position)
         else: drop_tool()
-    elif e is InputEventMouseMotion:
-        drag(e.position)
+    elif e is InputEventMouseMotion: drag(e.position)
 
 func capture(name: String) -> void:
     await get_tree().process_frame
