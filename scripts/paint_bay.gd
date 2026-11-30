@@ -2,6 +2,8 @@ extends Node3D
 const REPAIR = preload("res://scenes/RepairBay.tscn")
 const PAINT_SHADER = preload("res://assets/materials/paint_coat.gdshader")
 const JET_SHADER = preload("res://assets/materials/paint_fan.gdshader")
+const STORE=preload("res://scripts/vehicle_store.gd")
+const MATERIALS=preload("res://scripts/vehicle_materials.gd")
 const RES=128
 const COLORS=[Color("#e44d50"),Color("#3e83da"),Color("#f4b641"),Color("#35ad82"),Color("#9f68d9"),Color("#e98749"),Color("#ed78a7"),Color("#445365")]
 var bay
@@ -24,6 +26,12 @@ var pass_index=0
 var completed=false
 var held=false
 var selected=-1
+var finish_type=0
+var finishes: Array[Button]=[]
+var prior: Dictionary={}
+var saved_ok=false
+var cup: MeshInstance3D
+var impact_drops: Array[MeshInstance3D]=[]
 var finger=-1
 var last=Vector2.ZERO
 var review_dir=""
@@ -45,6 +53,7 @@ func _ready() -> void:
     for arg in OS.get_cmdline_user_args():
         if arg.begins_with("--paint-review="): review_dir=arg.trim_prefix("--paint-review=")
     bay=REPAIR.instantiate()
+    bay.set_meta("skip_saved_paint",true)
     add_child(bay)
     if not bay.ready_ok:
         push_error("Paint workshop failed to initialise")
@@ -69,6 +78,7 @@ func _ready() -> void:
     cam.look_at(Vector3(0,bay.service_y+1.0,.45))
     cam.size=4.6
     var prefix: String=bay.VEHICLES[bay.vehicle_index]
+    prior=STORE.read(prefix)
     body=car.find_child(prefix+"_body",true,false) as MeshInstance3D
     if body==null or body.mesh==null:
         push_error("Approved paint body missing")
@@ -100,31 +110,6 @@ func _ready() -> void:
 
 # Classify only the original mint/lavender paint texels. White roof,
 # neutral trim, amber/red lights, windows and separate wheels stay original.
-func eligible(c: Color) -> bool:
-    if c.v<.16 or c.s<.14: return false
-    if bay.vehicle_index==0: return c.h>.29 and c.h<.59
-    return c.h>.62 and c.h<.90
-
-func make_mask(base: StandardMaterial3D) -> Image:
-    var source: Image
-    if base.albedo_texture!=null:
-        source=base.albedo_texture.get_image()
-        if source.is_compressed(): source.decompress()
-        source.convert(Image.FORMAT_RGBA8)
-    else:
-        source=Image.create(1,1,false,Image.FORMAT_RGBA8)
-        source.fill(Color.WHITE)
-    # Limit CPU startup cost without changing original car textures.
-    if source.get_width()>512 or source.get_height()>512:
-        source.resize(mini(512,source.get_width()),mini(512,source.get_height()),Image.INTERPOLATE_NEAREST)
-    var out=Image.create(source.get_width(),source.get_height(),false,Image.FORMAT_RGBA8)
-    for y in range(source.get_height()):
-        for x in range(source.get_width()):
-            var c=source.get_pixel(x,y)*base.albedo_color
-            var mask=1.0 if eligible(c) else 0.0
-            out.set_pixel(x,y,Color(mask,mask,mask,1))
-    return out
-
 func build_coat() -> bool:
     coat=MeshInstance3D.new()
     coat.name="ProgressivePaintCoat"
@@ -137,23 +122,12 @@ func build_coat() -> bool:
         if base==null:
             push_error("Unexpected original paint material type")
             return false
-        var mask=make_mask(base)
+        var mask=MATERIALS.make_mask(base,bay.vehicle_index)
         masks.append(mask)
         for y in range(mask.get_height()):
             for x in range(mask.get_width()):
                 if mask.get_pixel(x,y).r>.5: count+=1
-        var mat=ShaderMaterial.new()
-        mat.shader=PAINT_SHADER
-        mat.set_shader_parameter("eligible_mask",ImageTexture.create_from_image(mask))
-        mat.set_shader_parameter("coverage_a",maps[0])
-        mat.set_shader_parameter("coverage_b",maps[1])
-        mat.set_shader_parameter("min_bound",bounds.position)
-        mat.set_shader_parameter("size_bound",bounds.size)
-        mat.set_shader_parameter("paint_color",COLORS[0])
-        mat.set_shader_parameter("uv_scale",Vector2(base.uv1_scale.x,base.uv1_scale.y))
-        mat.set_shader_parameter("uv_offset",Vector2(base.uv1_offset.x,base.uv1_offset.y))
-        mat.set_shader_parameter("original_texture",base.albedo_texture if base.albedo_texture!=null else white_texture())
-        mat.set_shader_parameter("original_tint",base.albedo_color)
+        var mat=MATERIALS.material_for(body,base,mask,0,0,maps[0],maps[1],prior)
         coat.set_surface_override_material(i,mat)
         materials.append(mat)
     print("PAINT MASK texels: ",count," / surfaces ",materials.size())
@@ -168,11 +142,40 @@ func white_texture() -> ImageTexture:
     return ImageTexture.create_from_image(im)
 
 func build_booth() -> void:
-    # Reuse approved open Cozy bay; add low-profile floor and filtered panels.
+    # Dedicated open-sided booth: retain floor clearance and hide the repair diorama.
+    bay.full_shell.visible=false
     var floor=bay.block("PaintMat",Vector3(0,bay.service_y+.003,.45),Vector3(3.45,.006,5.25),Color("#536779"))
     floor.material_override=bay.material(Color("#536779"),.08,.62)
     for i in range(9):
         bay.block("ExtractionGrille",Vector3(-1.55,bay.service_y+.010,-1.65+i*.52),Vector3(.18,.008,.08),Color("#263f50"))
+    # Rear wall only: camera-facing sides remain open.
+    bay.block("BoothWall",Vector3(-2.15,bay.service_y+1.40,.45),Vector3(.15,2.8,6.4),Color("#c0d9e3"))
+    for i in range(5):
+        var z=-2.12+float(i)*1.28
+        bay.block("FilterPanel",Vector3(-2.04,bay.service_y+1.05,z),Vector3(.08,1.38,1.10),Color("#6e98ac"))
+        for j in range(6):
+            bay.block("FilterLouvre",Vector3(-1.99,bay.service_y+.53+float(j)*.19,z),Vector3(.035,.045,1.0),Color("#a3c1cf"))
+        var light=bay.block("BoothStrip",Vector3(-1.98,bay.service_y+2.35,z),Vector3(.08,.14,1.06),Color("#effaff"))
+        var lm=bay.material(Color("#effaff"))
+        lm.emission_enabled=true
+        lm.emission=Color("#dbefff")
+        lm.emission_energy_multiplier=.8
+        light.material_override=lm
+    var shelf=bay.block("PaintShelf",Vector3(-1.76,bay.service_y+.44,-2.0),Vector3(.44,.10,1.36),Color("#425c72"))
+    for i in range(3):
+        var tin: Node3D=bay.model("paint-can")
+        if tin!=null:
+            bay.sized(tin,.38)
+            bay.place_on(tin,Vector3(-1.74,0,-2.43+float(i)*.43),bay.service_y+.50)
+    var sign3d=Label3D.new()
+    add_child(sign3d)
+    sign3d.text="COLOUR STUDIO"
+    sign3d.font_size=56
+    sign3d.pixel_size=.006
+    sign3d.rotation_degrees.y=90
+    sign3d.position=Vector3(-1.99,bay.service_y+2.66,.45)
+    sign3d.modulate=Color("#345b77")
+    sign3d.outline_size=0
     for z in [-2.5,2.9]:
         bay.block("PaintStand",Vector3(-1.95,bay.service_y+.8,z),Vector3(.12,1.6,.12),Color("#486578"))
         var lamp=bay.block("PaintLight",Vector3(-1.95,bay.service_y+1.6,z),Vector3(.18,.65,.32),Color("#f0efe5"))
@@ -218,6 +221,22 @@ func build_tool() -> void:
     cylinder(gun,Vector3(0,.045,-.47),.10,.10,Color("#e7b74b"),true)
     cylinder(gun,Vector3(0,.30,.02),.145,.34,Color("#e7eef1"))
     cylinder(gun,Vector3(0,.49,.02),.15,.065,Color("#3d5367"))
+    cylinder(gun,Vector3(0,.25,.02),.11,.095,Color("#b8cbd4"))
+    cylinder(gun,Vector3(0,.045,-.40),.095,.07,Color("#486477"),true)
+    for i in range(4):
+        cylinder(gun,Vector3(0,.045,-.426+float(i)*.014),.098,.007,Color("#e7c777"),true)
+    for i in range(4):
+        shape(gun,Vector3(0,-.09-float(i)*.05,.19),Vector3(.18,.023,.07),Color("#577586"))
+    cylinder(gun,Vector3(0,-.39,.12),.045,.10,Color("#c9d8df"))
+    var cup_mesh=SphereMesh.new()
+    cup_mesh.radius=.5
+    cup_mesh.height=1.0
+    cup=MeshInstance3D.new()
+    cup.mesh=cup_mesh
+    cup.material_override=bay.material(COLORS[0],.04,.35)
+    gun.add_child(cup)
+    cup.position=Vector3(0,.38,.02)
+    cup.scale=Vector3(.305,.16,.305)
     shape(gun,Vector3(0,-.10,-.055),Vector3(.12,.16,.08),Color("#d8b863"))
     home=cam.project_position(Vector2(1120,475),cam.global_position.distance_to(Vector3(0,1,.45))-.75)
     gun.global_position=home
@@ -225,7 +244,7 @@ func build_tool() -> void:
     fan=MeshInstance3D.new()
     var arr=[]
     arr.resize(Mesh.ARRAY_MAX)
-    arr[Mesh.ARRAY_VERTEX]=PackedVector3Array([Vector3(-.035,0,0),Vector3(.035,0,0),Vector3(-.34,0,-1),Vector3(.34,0,-1)])
+    arr[Mesh.ARRAY_VERTEX]=PackedVector3Array([Vector3(-.045,0,0),Vector3(.045,0,0),Vector3(-.43,0,-1),Vector3(.43,0,-1)])
     arr[Mesh.ARRAY_TEX_UV]=PackedVector2Array([Vector2(0,0),Vector2(1,0),Vector2(0,1),Vector2(1,1)])
     arr[Mesh.ARRAY_INDEX]=PackedInt32Array([0,1,2,1,3,2])
     var mesh=ArrayMesh.new()
@@ -244,7 +263,7 @@ func build_tool() -> void:
     particle_mesh.rings=4
     particle_mat=bay.material(COLORS[0])
     particle_mat.shading_mode=BaseMaterial3D.SHADING_MODE_UNSHADED
-    for i in range(24):
+    for i in range(56):
         var n=MeshInstance3D.new()
         n.mesh=particle_mesh
         n.material_override=particle_mat
@@ -252,6 +271,14 @@ func build_tool() -> void:
         add_child(n)
         n.visible=false
         particles.append(n)
+    for i in range(18):
+        var n=MeshInstance3D.new()
+        n.mesh=particle_mesh
+        n.material_override=particle_mat
+        n.cast_shadow=GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+        add_child(n)
+        n.visible=false
+        impact_drops.append(n)
 
 func collect_faces() -> void:
     faces.clear()
@@ -381,7 +408,7 @@ func create_hud() -> void:
     bay.hud_label(stack,"3D PAINT SHOP",17,Color("#e9d7ff"))
     var right=bay.hud_panel(root,Vector2(920,16),Vector2(340,74),Color("#584477"))
     status=bay.hud_label(right,"",22,Color("#ffdf83"))
-    var footer=bay.hud_panel(root,Vector2(206,568),Vector2(868,138),Color("#584477"))
+    var footer=bay.hud_panel(root,Vector2(206,536),Vector2(868,174),Color("#584477"))
     var v=VBoxContainer.new()
     footer.add_child(v)
     v.mouse_filter=Control.MOUSE_FILTER_IGNORE
@@ -397,8 +424,22 @@ func create_hud() -> void:
         colours.add_child(b)
         b.custom_minimum_size=Vector2(79,46)
         bay.style_button(b,COLORS[i])
+        b.add_theme_stylebox_override("disabled",bay.panel_style(COLORS[i]))
+        b.add_theme_color_override("font_disabled_color",Color.WHITE)
         b.pressed.connect(func(): choose_color(i))
         swatches.append(b)
+    var finish_row=HBoxContainer.new()
+    v.add_child(finish_row)
+    finish_row.alignment=BoxContainer.ALIGNMENT_CENTER
+    finish_row.mouse_filter=Control.MOUSE_FILTER_IGNORE
+    for i in range(STORE.FINISHES.size()):
+        var b=Button.new()
+        finish_row.add_child(b)
+        b.custom_minimum_size=Vector2(146,32)
+        b.text=STORE.FINISHES[i]
+        b.add_theme_font_size_override("font_size",16)
+        b.pressed.connect(func(): choose_finish(i))
+        finishes.append(b)
     progress=ProgressBar.new()
     v.add_child(progress)
     progress.max_value=2
@@ -421,18 +462,33 @@ func create_hud() -> void:
     replay.pressed.connect(func(): get_tree().reload_current_scene())
     replay.visible=false
 
+func choose_finish(i: int) -> void:
+    if completed or pass_index>0 or count_covered()>0: return
+    finish_type=i
+    for mat in materials: mat.set_shader_parameter("finish_type",i)
+    refresh()
+
 func choose_color(i: int) -> void:
     if completed or pass_index>0 or count_covered()>0: return
     selected=i
     for mat in materials: mat.set_shader_parameter("paint_color",COLORS[i])
     (fan.material_override as ShaderMaterial).set_shader_parameter("paint_color",COLORS[i])
     particle_mat.albedo_color=COLORS[i].lightened(.25)
+    (cup.material_override as StandardMaterial3D).albedo_color=COLORS[i]
     refresh()
 
 func refresh() -> void:
+    for i in range(finishes.size()):
+        var b=finishes[i]
+        b.text=("✓ " if i==finish_type else "")+STORE.FINISHES[i]
+        var style=bay.panel_style(Color("#9975bd") if i==finish_type else Color("#453657"))
+        b.add_theme_stylebox_override("normal",style)
+        b.add_theme_stylebox_override("disabled",style)
+        b.add_theme_color_override("font_disabled_color",Color.WHITE)
+        b.disabled=completed or pass_index>0 or count_covered()>0
     if completed:
-        status.text="PAINT COMPLETE"
-        instruction.text="Your new colour is ready!"
+        status.text="PAINT COMPLETE" if saved_ok else "PAINT NOT SAVED"
+        instruction.text="Your new colour is saved!" if saved_ok else "Could not save colour. Try again."
         progress.value=2
         replay.visible=true
         return
@@ -489,6 +545,7 @@ func stroke(p: Vector2) -> void:
             gun.rotation_degrees=Vector3(-8,-35,0)
         else:
             completed=true
+            saved_ok=STORE.save(bay.VEHICLES[bay.vehicle_index],selected,finish_type)==OK
             gun.visible=false
     refresh()
 
@@ -496,6 +553,7 @@ func stop_spray() -> void:
     spray_on=false
     fan.visible=false
     for n in particles: n.visible=false
+    for n in impact_drops: n.visible=false
 
 func release_tool() -> void:
     held=false
@@ -527,7 +585,14 @@ func update_spray() -> void:
         var t=fmod(elapsed*5.0+float(i)/particles.size(),1.0)
         var n=particles[i]
         n.global_position=nozzle.lerp(impact,t)+fan.global_transform.basis.x.normalized()*sin(float(i)*2.2)*.27*t
-        n.scale=Vector3.ONE*(.016+.017*t)
+        n.scale=Vector3.ONE*(.021+.022*t)
+        n.visible=true
+    for i in range(impact_drops.size()):
+        var t=fmod(elapsed*4.0+float(i)/float(impact_drops.size()),1.0)
+        var angle=float(i)*TAU/float(impact_drops.size())
+        var n=impact_drops[i]
+        n.global_position=impact-aim*(.045+.18*sin(t*PI))+fan.global_transform.basis.x.normalized()*cos(angle)*t*.28+fan.global_transform.basis.y.normalized()*sin(angle)*t*.20
+        n.scale=Vector3.ONE*(.012+.018*(1.0-t))
         n.visible=true
 
 func _process(delta: float) -> void:
@@ -560,7 +625,14 @@ func review() -> void:
     grab(p)
     stroke(p)
     if not bay.require(count_covered()==0,"Paint applied before choosing or grabbing tool"): return
+    # Exercise all 32 colour / finish selections before any paint is applied.
+    for i in range(COLORS.size()):
+        choose_color(i)
+        for j in range(STORE.FINISHES.size()):
+            choose_finish(j)
+            if not bay.require(materials[0].get_shader_parameter("paint_color")==COLORS[i] and int(materials[0].get_shader_parameter("finish_type"))==j,"Palette or finish binding failed"): return
     choose_color(0 if bay.vehicle_index==0 else 1)
+    choose_finish(0 if bay.vehicle_index==0 else 2)
     stroke(p)
     if not bay.require(count_covered()==0,"Paint applied without holding tool"): return
     var captured=false
@@ -575,12 +647,15 @@ func review() -> void:
             if pass_no==0 and not captured and held and count_covered()>0:
                 if not await bay.visible_pixels([coat],100,"paint_partial_coat"): return
                 if not await bay.visible_pixels([fan],180,"paint_visible_spray"): return
+                if not bay.require(STORE.read(bay.VEHICLES[bay.vehicle_index])==prior,"Incomplete paint overwrote prior save"): return
+                if not bay.require(swatches[selected].disabled and (swatches[selected].get_theme_stylebox("disabled") as StyleBoxFlat).bg_color==COLORS[selected],"Disabled swatch lost colour"): return
                 await capture("02-spray")
                 captured=true
         release_tool()
         if pass_no==0:
             if not bay.require(pass_index==1,"First side not completed"): return
             await capture("03-second-side")
+    if not bay.require(saved_ok and STORE.read(bay.VEHICLES[bay.vehicle_index])=={"color":selected,"finish":finish_type},"Completed paint not saved"): return
     if not bay.require(completed and captured and report.size()==2,"Two-side paint job incomplete"): return
     for i in range(protected_nodes.size()):
         if not bay.require(protected_nodes[i].get_active_material(0)==protected_materials[i],"Protected part material modified"): return
@@ -588,7 +663,7 @@ func review() -> void:
     if not await bay.visible_pixels([coat],5000,"paint_final_coat"): return
     await capture("04-finished")
     var f=FileAccess.open(review_dir+"/paint-report.json",FileAccess.WRITE)
-    f.store_string(JSON.stringify({"sides":report,"protected_parts":protected_nodes.size(),"colour":COLORS[selected].to_html(),"visibility":bay.visibility_report},"  "))
+    f.store_string(JSON.stringify({"sides":report,"protected_parts":protected_nodes.size(),"colour":COLORS[selected].to_html(),"finish":STORE.FINISHES[finish_type],"palette_combinations_checked":32,"saved":saved_ok,"visibility":bay.visibility_report},"  "))
     f.close()
     print("PASS: selective progressive paint, real spray, both sides and protected parts")
     get_tree().quit()

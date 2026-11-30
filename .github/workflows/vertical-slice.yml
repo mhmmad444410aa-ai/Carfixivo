@@ -55,13 +55,21 @@ jobs:
           for vehicle in 0 1; do
             if [ "$vehicle" = 0 ]; then folder=compact; else folder=coupe; fi
             mkdir -p "review_output/paint/$folder"
-            timeout 300 xvfb-run -a -s "-screen 0 1280x720x24" "$GODOT" --path . --rendering-method gl_compatibility --audio-driver Dummy --resolution 1280x720 res://scenes/PaintBay.tscn -- --vehicle="$vehicle" --paint-review="$PWD/review_output/paint/$folder" 2>&1 | tee "review_output/paint/$folder/gameplay.log"
+            timeout 300 xvfb-run -a -s "-screen 0 1280x720x24" "$GODOT" --path . --rendering-method gl_compatibility --audio-driver Dummy --resolution 1280x720 res://scenes/PaintBay.tscn -- --vehicle="$vehicle" --paint-review="$PWD/review_output/paint/$folder" --paint-store="$PWD/review_output/paint-save.cfg" 2>&1 | tee "review_output/paint/$folder/gameplay.log"
             if grep -E 'SCRIPT ERROR|Parse Error|^ERROR:' "review_output/paint/$folder/gameplay.log"; then exit 1; fi
             grep -F 'PASS: selective progressive paint' "review_output/paint/$folder/gameplay.log"
             test -s "review_output/paint/$folder/paint-report.json"
             for n in 01-original 02-spray 03-second-side 04-finished; do test -s "review_output/paint/$folder/$n.png"; done
           done
           python3 tools/paint_sheet.py
+          for vehicle in 0 1; do
+            for scene in repair wash; do
+              if [ "$scene" = repair ]; then path=res://scenes/RepairBay.tscn; else path=res://scenes/WashBay.tscn; fi
+              timeout 180 xvfb-run -a -s "-screen 0 1280x720x24" "$GODOT" --path . --rendering-method gl_compatibility --audio-driver Dummy --resolution 1280x720 "$path" -- --vehicle="$vehicle" --paint-store="$PWD/review_output/paint-save.cfg" --verify-paint-"$scene" 2>&1 | tee "review_output/paint/restore-$vehicle-$scene.log"
+              if grep -E 'SCRIPT ERROR|Parse Error|^ERROR:' "review_output/paint/restore-$vehicle-$scene.log"; then exit 1; fi
+              grep -F "PASS: persisted paint restored in $scene" "review_output/paint/restore-$vehicle-$scene.log"
+            done
+          done
       - uses: actions/upload-artifact@v4
         if: always()
         with:

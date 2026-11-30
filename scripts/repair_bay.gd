@@ -393,6 +393,8 @@ func _ready() -> void:
     sized(car,4.8)
     place_on(car,Vector3(0,0,.45),service_y+.025)
     balance_materials(car,.90)
+    if not has_meta("skip_saved_paint"):
+        preload("res://scripts/vehicle_materials.gd").apply_saved(car,vehicle_index)
     for n in WHEEL_NAMES:
         var w=car.find_child(n,true,false) as Node3D
         if w==null or bounds(w).size.length()<.1:
@@ -485,6 +487,15 @@ func _ready() -> void:
     ready_ok=true
     update_ui()
     if testing: review()
+    elif "--verify-paint-repair" in OS.get_cmdline_user_args(): verify_saved_paint()
+
+func verify_saved_paint() -> void:
+    var saved=car.find_child("SavedPaintCoat",true,false) as MeshInstance3D
+    if not require(saved!=null,"Saved paint not restored in repair"): return
+    if not require(int(saved.get_meta("saved_color"))==vehicle_index and int(saved.get_meta("saved_finish"))==vehicle_index*2,"Wrong independent saved paint in repair"): return
+    if not await visible_pixels([saved],5000,"saved_paint_repair"): return
+    print("PASS: persisted paint restored in repair")
+    get_tree().quit()
 
 func camera_wide() -> void:
     cam.position=Vector3(7.8,service_y+3.4,6.8)

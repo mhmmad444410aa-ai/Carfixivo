@@ -161,6 +161,15 @@ func _ready() -> void:
         return
     refresh()
     if review_dir!="": review()
+    elif "--verify-paint-wash" in OS.get_cmdline_user_args(): verify_saved_paint()
+
+func verify_saved_paint() -> void:
+    var saved=car.find_child("SavedPaintCoat",true,false) as MeshInstance3D
+    if not bay.require(saved!=null,"Saved paint not restored in wash"): return
+    if not bay.require(int(saved.get_meta("saved_color"))==bay.vehicle_index and int(saved.get_meta("saved_finish"))==bay.vehicle_index*2,"Wrong independent saved paint in wash"): return
+    if not await bay.visible_pixels([saved],5000,"saved_paint_wash"): return
+    print("PASS: persisted paint restored in wash")
+    get_tree().quit()
 
 func piece(parent: Node3D, p: Vector3, size: Vector3, color: Color) -> void:
     var obj=MeshInstance3D.new()

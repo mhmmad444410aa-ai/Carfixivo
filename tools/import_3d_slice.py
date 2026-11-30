@@ -7,6 +7,7 @@ sources={
  "coupe":("https://grab3d.com/dl/coupe/coupe.glb",1118588),
  "ratchet":("https://cdn.3dassets.dev/assets/25459/v1/model.glb",None),
  "hub":("https://cdn.3dassets.dev/assets/26632/v1/model.glb",None),
+ "paint-can":("https://grab3d.com/dl/paint-can/paint-can.glb",1177220),
 }
 verified={
  "car-workshop":"7e53c1257b32a2b1ca8562348da3fc1137efdd7cd304b6b870036b99fe1ba937",
