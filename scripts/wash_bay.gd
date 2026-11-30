@@ -38,6 +38,11 @@ const JET_SHADER = preload("res://assets/materials/wash_jet.gdshader")
 var jet: MeshInstance3D
 var distribution: Array[Dictionary] = []
 var job_seed: int = 0
+const RUNOFF_SHADER = preload("res://assets/materials/wash_runoff.gdshader")
+var runoff_nodes: Array[MeshInstance3D] = []
+var runoff_cursor := 0
+var runoff_last := -10.0
+var runoff_report := 0
 
 func _ready() -> void:
     for arg in OS.get_cmdline_user_args():
@@ -138,6 +143,17 @@ func _ready() -> void:
     jet.cast_shadow=GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
     add_child(jet)
     jet.visible=false
+    # Bounded reusable pool of projected water films.
+    for i in range(12):
+        var runoff=MeshInstance3D.new()
+        var mat=ShaderMaterial.new()
+        mat.shader=RUNOFF_SHADER
+        mat.set_shader_parameter("strength",0.0)
+        runoff.material_override=mat
+        runoff.cast_shadow=GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+        add_child(runoff)
+        runoff.visible=false
+        runoff_nodes.append(runoff)
     job_seed=701+int(bay.vehicle_index)*7919 if review_dir!="" else int(Time.get_ticks_msec())%1000000
     create_hud()
     if not setup_surface():
@@ -240,10 +256,28 @@ func conform_mesh(p: Vector3,normal: Vector3,extent: Vector2) -> ArrayMesh:
                 if valid[tri[0]] and valid[tri[1]] and valid[tri[2]]:
                     for i in tri: indices.append(i)
     if indices.is_empty(): return null
+    # Compute distance to the actual clipped mesh boundary, not just the
+    # rectangular UV border. Fade alpha along open edges on curved panels.
+    var edges: Dictionary={}
+    for i in range(0,indices.size(),3):
+        for e in [[indices[i],indices[i+1]],[indices[i+1],indices[i+2]],[indices[i+2],indices[i]]]:
+            var key=Vector2i(mini(e[0],e[1]),maxi(e[0],e[1]))
+            edges[key]=int(edges.get(key,0))+1
+    var boundary: Array[Vector2i]=[]
+    for key in edges:
+        if edges[key]==1: boundary.append(key)
+    var colors=PackedColorArray()
+    for i in range(uv.size()):
+        var distance=1.0
+        for edge in boundary:
+            var nearest=Geometry2D.get_closest_point_to_segment(uv[i],uv[edge.x],uv[edge.y])
+            distance=minf(distance,uv[i].distance_to(nearest))
+        colors.append(Color(1,1,1,clampf(distance/.19,0.0,1.0)))
     var arrays=[]
     arrays.resize(Mesh.ARRAY_MAX)
     arrays[Mesh.ARRAY_VERTEX]=verts
     arrays[Mesh.ARRAY_TEX_UV]=uv
+    arrays[Mesh.ARRAY_COLOR]=colors
     arrays[Mesh.ARRAY_INDEX]=indices
     var mesh=ArrayMesh.new()
     mesh.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES,arrays)
@@ -275,6 +309,7 @@ func fade_patch(node: MeshInstance3D,value: float) -> void:
         tw.tween_callback(func(): node.visible=false)
 
 func setup_surface() -> bool:
+    clear_runoff()
     for item in spots:
         item["mud"].visible=false
         item["foam"].visible=false
@@ -339,6 +374,51 @@ func setup_surface() -> bool:
     held=false
     print("WASH SIDE ",side+1," targets: ",spots.size())
     return true
+
+# Water flows down a narrow, mesh-conforming film. No free-floating plane
+# crosses the silhouette; a new film reuses one slot of the bounded pool.
+func clear_runoff() -> void:
+    for node in runoff_nodes:
+        node.visible=false
+        node.set_meta("expiry",0.0)
+
+func add_runoff(pos: Vector3,normal: Vector3) -> void:
+    if clock-runoff_last<.10 and review_dir=="": return
+    var screen=camera.unproject_position(pos)
+    var down: Vector3=Vector3.DOWN-normal*Vector3.DOWN.dot(normal)
+    if down.length_squared()<.03: down=Vector3.DOWN
+    var down_screen=camera.unproject_position(pos+down.normalized()*.35)-screen
+    if down_screen.y<3.0: down_screen=Vector2(0,22)
+    var center_hit=surface_at(screen+down_screen*.72)
+    if center_hit.is_empty(): return
+    var at: Vector3=center_hit["point"]
+    var n: Vector3=center_hit["normal"]
+    if at.distance_to(pos)>.65 or n.dot(normal)<.30: return
+    var film=conform_mesh(at,n,Vector2(60,100))
+    if film==null: return
+    var node=runoff_nodes[runoff_cursor]
+    runoff_cursor=(runoff_cursor+1)%runoff_nodes.size()
+    node.mesh=film
+    var mat=node.material_override as ShaderMaterial
+    mat.set_shader_parameter("strength",1.0)
+    mat.set_shader_parameter("seed",float(runoff_cursor)*1.71)
+    mat.set_shader_parameter("birth",clock)
+    node.set_meta("birth",clock)
+    node.set_meta("expiry",clock+2.2)
+    node.visible=true
+    runoff_last=clock
+    runoff_report+=1
+
+func advance_runoff() -> void:
+    for node in runoff_nodes:
+        if not node.visible: continue
+        var remain=float(node.get_meta("expiry",0.0))-clock
+        if remain<=0.0:
+            node.visible=false
+            continue
+        var mat=node.material_override as ShaderMaterial
+        mat.set_shader_parameter("age",clock-float(node.get_meta("birth",clock)))
+        mat.set_shader_parameter("strength",clampf(remain/.8,0.0,1.0))
 
 func create_hud() -> void:
     var layer=CanvasLayer.new()
@@ -457,11 +537,13 @@ func stroke(p: Vector2) -> void:
         visited+=1
         if stage==0:
             fade_patch(item["mud"],.38)
+            add_runoff(at,norm)
         elif stage==1:
             fade_patch(item["mud"],0.0)
             fade_patch(item["foam"],1.0)
         else:
             fade_patch(item["foam"],0.0)
+            add_runoff(at,norm)
     if visited==spots.size():
         report.append({"side":side+1,"stage":stage+1,"targets":visited})
         held=false
@@ -537,6 +619,7 @@ func update_spray() -> void:
 
 func _process(delta: float) -> void:
     clock+=delta
+    advance_runoff()
     if review_dir=="": update_spray()
 
 func _unhandled_input(e: InputEvent) -> void:
@@ -593,6 +676,12 @@ func review() -> void:
                     if not await bay.visible_pixels([jet],180,"wash_visible_continuous_fan"): return
                     if not await bay.visible_pixels(spray_drops,60,"wash_visible_spray"): return
                     await capture("02-spray")
+                    var active_films: Array=[]
+                    for film in runoff_nodes:
+                        if film.visible: active_films.append(film)
+                    if not bay.require(not active_films.is_empty(),"Water film missing after spray"): return
+                    if not await bay.visible_pixels(active_films,20,"wash_visible_runoff"): return
+                    await capture("02b-runoff")
                     spray_captured=true
             drop_tool()
             await get_tree().create_timer(.25).timeout
@@ -609,9 +698,13 @@ func review() -> void:
     if not bay.require(report.size()==6,"Incomplete six-stage report"): return
     if not bay.require(spray_captured and not jet.visible,"Spray capture or shutoff failed"): return
     if not bay.require(distribution.size()>=24,"Insufficient irregular targets"): return
+    await get_tree().create_timer(2.3).timeout
+    for film in runoff_nodes:
+        if not bay.require(not film.visible,"Runoff did not dry"): return
+    if not bay.require(runoff_report>0,"No runoff created"): return
     await capture("05-clean")
     var f=FileAccess.open(review_dir+"/wash-report.json",FileAccess.WRITE)
-    f.store_string(JSON.stringify({"steps":report,"visibility":bay.visibility_report,"distribution":distribution,"seed":job_seed},"  "))
+    f.store_string(JSON.stringify({"steps":report,"visibility":bay.visibility_report,"distribution":distribution,"seed":job_seed,"runoff_created":runoff_report},"  "))
     f.close()
     print("PASS: real mesh wash, tool gate, six stages, both sides and clean final surface")
     get_tree().quit()

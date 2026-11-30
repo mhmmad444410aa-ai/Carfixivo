@@ -22,7 +22,7 @@ void fragment() {
     float angle=shape_style*6.283185;
     warped=mat2(vec2(cos(angle),sin(angle)),vec2(-sin(angle),cos(angle)))*warped;
     if (foam) {
-        float mask=(1.0-smoothstep(.69,1.05,length(p)+(grain-.5)*.16));
+        float mask=(1.0-smoothstep(.58,.99,length(p)+(grain-.5)*.22));
         vec2 q=UV*13.0;
         vec2 cell=floor(q);
         vec2 offset=vec2(hash(cell),hash(cell+vec2(19.2,8.1)))*.25-.125;
@@ -31,7 +31,7 @@ void fragment() {
         float highlights=clamp(.51+rim*.48+detail*.15,0.0,1.0);
         vec3 pale=mix(vec3(.63,.82,.88),vec3(.98,1.0,1.0),highlights);
         ALBEDO=pale;
-        ALPHA=mask*strength*(.87+.13*grain);
+        ALPHA=mask*strength*smoothstep(0.0,.85,COLOR.a)*(.87+.13*grain);
     } else {
         vec2 smear=warped*vec2(mix(.95,.68,shape_style),mix(1.05,1.5,shape_style));
         float boundary=.65+(grain-.5)*.60;
