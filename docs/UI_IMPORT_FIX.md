@@ -1,0 +1,2 @@
+# UI import repair
+Run 46663780110 failed before Godot import because the guessed publisher ZIP URL returned a non-ZIP response. Vendored the exact four PNGs from the pinned shorepine/kenney mirror of Kenney UI Pack, verifying source SHA against the new repository blob SHA. The official publisher lists CC0. CI validates PNGs and Git blob integrity offline rather than downloading the ZIP. No gameplay code changes or weakened tests. New build still needs validation.
