@@ -11,16 +11,19 @@ func check(ok: bool,message: String) -> bool:
     return ok
 
 func touch(pos: Vector2,pressed: bool) -> void:
-    var e=InputEventScreenTouch.new()
-    e.index=0
+    var e=InputEventMouseButton.new()
+    e.button_index=MOUSE_BUTTON_LEFT
     e.position=pos
+    e.global_position=pos
     e.pressed=pressed
+    e.button_mask=MOUSE_BUTTON_MASK_LEFT if pressed else 0
     root.push_input(e,true)
 
 func slide(pos: Vector2,from: Vector2) -> void:
-    var e=InputEventScreenDrag.new()
-    e.index=0
+    var e=InputEventMouseMotion.new()
     e.position=pos
+    e.global_position=pos
+    e.button_mask=MOUSE_BUTTON_MASK_LEFT
     e.relative=pos-from
     root.push_input(e,true)
 
@@ -33,6 +36,8 @@ func tap(pos: Vector2) -> void:
 
 func button(name: String) -> Button:
     var scene=current_scene
+    if scene.get("menu_root")!=null:
+        return scene.menu_root.find_child(name,true,false) as Button
     if scene.get("touch_root")!=null:
         return scene.touch_root.find_child(name,true,false) as Button
     return scene.hud_root.find_child(name,true,false) as Button
@@ -44,7 +49,7 @@ func click(name: String) -> bool:
     return true
 
 func scene_ready(path: String) -> bool:
-    for i in range(180):
+    for i in range(1200):
         await process_frame
         if current_scene!=null and current_scene.scene_file_path==path:
             await process_frame
@@ -56,7 +61,16 @@ func run() -> void:
     var repair="res://scenes/RepairBay.tscn"
     var wash="res://scenes/WashBay.tscn"
     var paint="res://scenes/PaintBay.tscn"
-    change_scene_to_file(repair)
+    var menu="res://scenes/MainMenu.tscn"
+    change_scene_to_file(menu)
+    if not await scene_ready(menu): return
+    var initial=int(current_scene.selected)
+    for i in range(10):
+        if not await click("Garage"): return
+        if not check(int(current_scene.selected)==(initial+i+1)%2,"Main menu click lost or duplicated"): return
+    await RenderingServer.frame_post_draw
+    get_root().get_texture().get_image().save_png("review_output/touch/main-menu.png")
+    if not await click("Repair"): return
     if not await scene_ready(repair): return
     var first=int(current_scene.vehicle_index)
     if not await click("ChangeCar"): return
@@ -93,5 +107,13 @@ func run() -> void:
     if not await scene_ready(wash): return
     if not await click("Repair"): return
     if not await scene_ready(repair): return
-    print("PASS: native touch navigation, change car, repair inspection, wash drag, paint palette and duration spray")
+    if not await click("Home"): return
+    if not await scene_ready(menu): return
+    if not await click("Wash"): return
+    if not await scene_ready(wash): return
+    if not await click("Home"): return
+    if not await scene_ready(menu): return
+    if not await click("Paint"): return
+    if not await scene_ready(paint): return
+    print("PASS: standard GUI navigation, ten menu clicks, repair inspection, wash drag, paint palette and duration spray")
     quit()

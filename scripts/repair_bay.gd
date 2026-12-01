@@ -52,7 +52,6 @@ const FLOOR_SHADER = preload("res://assets/materials/service_floor.gdshader")
 var hud_step_icons: Array[PanelContainer] = []
 var hud_symbol: TextureRect
 var hud_root: Control
-var touch_router=preload("res://scripts/touch_router.gd").new()
 
 func material(c: Color, metallic: float = 0.0, roughness: float = .6) -> StandardMaterial3D:
     var m = StandardMaterial3D.new()
@@ -565,21 +564,8 @@ func rail_button(root: Control,id: String,label: String,icon_name: String,index:
     b.position=Vector2(18,112+index*76)
     b.size=Vector2(208,65)
     b.focus_mode=Control.FOCUS_NONE
-    style_button(b,colour)
-    b.add_theme_font_size_override("font_size",21)
-    b.add_theme_constant_override("icon_max_width",36)
-    b.add_theme_constant_override("h_separation",8)
-    for state in ["normal","hover","pressed","disabled"]:
-        var bg=colour if state=="normal" else (colour.lightened(.14) if state=="hover" else colour.darkened(.16))
-        var st=panel_style(bg)
-        st.set_corner_radius_all(14)
-        st.content_margin_left=10
-        st.content_margin_right=10
-        st.content_margin_top=5
-        st.content_margin_bottom=7
-        st.border_color=colour.lightened(.40)
-        st.shadow_size=3
-        b.add_theme_stylebox_override(state,st)
+    var tone="blue" if id in ["Repair","ChangeCar"] else ("green" if id in ["Wash","Replay"] else ("red" if id=="Paint" else "yellow"))
+    preload("res://scripts/menu_theme.gd").style(b,tone,20)
     return b
 
 func next_vehicle() -> void:
@@ -678,6 +664,9 @@ func ui() -> void:
     replay=rail_button(hud_root,"Replay","Repair again","done",3,Color("#31896f"))
     replay.pressed.connect(func(): get_tree().reload_current_scene())
     replay.visible=false
+    var home_button=rail_button(hud_root,"Home","Home","brand",4,Color("#e5b342"))
+    home_button.pressed.connect(func(): get_tree().change_scene_to_file("res://scenes/MainMenu.tscn"))
+    home_button.visible=not testing
 
 func update_ui() -> void:
     var messages=["Touch the marked wheel","Drag and hold on each bolt","Move the old tyre to USED","Fit the NEW tyre on the hub","Hold on every bolt to tighten","Excellent work!"]
@@ -807,10 +796,6 @@ func _process(delta: float) -> void:
         advance_hold(delta)
         guide_clock+=delta
         if guide.visible: guide.scale=Vector3.ONE*(1.0+.035*sin(guide_clock*5.0))
-
-func _input(event: InputEvent) -> void:
-    if testing or not ready_ok: return
-    touch_router.route(event,hud_root,get_viewport(),press,move,release)
 
 func _unhandled_input(event: InputEvent) -> void:
     if testing or not ready_ok: return

@@ -24,6 +24,7 @@ jobs:
           set -euo pipefail
           sudo apt-get update -qq
           sudo apt-get install -y xvfb libgl1-mesa-dri python3-pil
+          python3 tools/import_menu_ui.py
           curl -fL --retry 3 https://github.com/godotengine/godot-builds/releases/download/4.6-stable/Godot_v4.6-stable_linux.x86_64.zip -o /tmp/godot.zip
           unzip -q /tmp/godot.zip -d /tmp/godot
       - name: Import and test actual 3D interaction
@@ -37,7 +38,7 @@ jobs:
           for vehicle in 0 1; do
             if [ "$vehicle" = 0 ]; then folder=compact; else folder=coupe; fi
             mkdir -p "review_output/$folder"
-            timeout 100 xvfb-run -a -s "-screen 0 1280x720x24" "$GODOT" --path . --rendering-method gl_compatibility --audio-driver Dummy --resolution 1280x720 -- --vehicle="$vehicle" --review="$PWD/review_output/$folder" 2>&1 | tee "review_output/$folder/gameplay.log"
+            timeout 100 xvfb-run -a -s "-screen 0 1280x720x24" "$GODOT" --path . --rendering-method gl_compatibility --audio-driver Dummy --resolution 1280x720 res://scenes/RepairBay.tscn -- --vehicle="$vehicle" --review="$PWD/review_output/$folder" 2>&1 | tee "review_output/$folder/gameplay.log"
             if grep -E 'SCRIPT ERROR|Parse Error|^ERROR:' "review_output/$folder/gameplay.log"; then exit 1; fi
             grep -F 'PASS: actual projected 3D interaction' "review_output/$folder/gameplay.log"
             test -s "review_output/$folder/visibility-report.json"
@@ -67,7 +68,7 @@ jobs:
           mkdir -p review_output/touch
           timeout 180 xvfb-run -a -s "-screen 0 1280x720x24" "$GODOT" --path . --rendering-method gl_compatibility --audio-driver Dummy --resolution 1280x720 --script res://tests/touch_navigation.gd -- --vehicle-store="$PWD/review_output/touch/vehicle.cfg" --paint-store="$PWD/review_output/touch/paint.cfg" 2>&1 | tee review_output/touch/navigation.log
           if grep -E 'SCRIPT ERROR|Parse Error|^ERROR:' review_output/touch/navigation.log; then exit 1; fi
-          grep -F 'PASS: native touch navigation' review_output/touch/navigation.log
+          grep -F 'PASS: standard GUI navigation' review_output/touch/navigation.log
           for vehicle in 0 1; do
             for scene in repair wash; do
               if [ "$scene" = repair ]; then path=res://scenes/RepairBay.tscn; else path=res://scenes/WashBay.tscn; fi

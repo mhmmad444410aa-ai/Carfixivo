@@ -7,7 +7,6 @@ const MATERIALS=preload("res://scripts/vehicle_materials.gd")
 const RES=128
 const COLORS=[Color("#e44d50"),Color("#3e83da"),Color("#f4b641"),Color("#35ad82"),Color("#9f68d9"),Color("#e98749"),Color("#ed78a7"),Color("#445365")]
 var bay
-var touch_router=preload("res://scripts/touch_router.gd").new()
 var touch_root: Control
 var car: Node3D
 var body: MeshInstance3D
@@ -21,6 +20,7 @@ var maps: Array[ImageTexture]=[]
 var masks: Array[Image]=[]
 var materials: Array[ShaderMaterial]=[]
 var faces: Array[Dictionary]=[]
+var broadphase=preload("res://scripts/screen_triangles.gd").new()
 var targets: Array[Vector3]=[]
 var bounds: AABB
 var side=0
@@ -294,6 +294,7 @@ func build_tool() -> void:
 
 func collect_faces() -> void:
     faces.clear()
+    broadphase.clear()
     for entry in car.find_children("*","MeshInstance3D",true,false):
         var m=entry as MeshInstance3D
         if m==coat or m.mesh==null or not m.is_visible_in_tree(): continue
@@ -313,12 +314,17 @@ func collect_faces() -> void:
                 var i2=idx[j+2]
                 faces.append({"a":m.global_transform*verts[i0],"b":m.global_transform*verts[i1],"c":m.global_transform*verts[i2],"body":m==body,"surface":si,"u0":uv[i0] if uv.size()>i0 else Vector2.ZERO,"u1":uv[i1] if uv.size()>i1 else Vector2.ZERO,"u2":uv[i2] if uv.size()>i2 else Vector2.ZERO})
 
+    for i in range(faces.size()):
+        var tri=faces[i]
+        broadphase.insert(cam,tri["a"],tri["b"],tri["c"],i)
+
 func hit_at(p: Vector2) -> Dictionary:
     var origin=cam.project_ray_origin(p)
     var direction=cam.project_ray_normal(p)
     var nearest=INF
     var result: Dictionary={}
-    for tri in faces:
+    for i in broadphase.query(p):
+        var tri=faces[i]
         var a: Vector3=tri["a"]
         var b: Vector3=tri["b"]
         var c: Vector3=tri["c"]
@@ -506,6 +512,12 @@ func create_hud() -> void:
     replay.position=Vector2(1035,112)
     replay.pressed.connect(func(): get_tree().reload_current_scene())
     replay.visible=false
+    back.position=Vector2(1035,112)
+    repair_button.position=Vector2(1035,188)
+    replay.position=Vector2(1035,340)
+    var home_button: Button=bay.rail_button(root,"Home","Home","brand",2,Color("#e5b342"))
+    home_button.position=Vector2(1035,264)
+    home_button.pressed.connect(func(): get_tree().change_scene_to_file("res://scenes/MainMenu.tscn"))
 
 func choose_finish(i: int) -> void:
     if completed or pass_index>0 or paint_started: return
@@ -670,10 +682,6 @@ func _notification(what: int) -> void:
     if what==NOTIFICATION_APPLICATION_FOCUS_OUT and spray_audio!=null:
         release_tool()
         finger=-1
-
-func _input(e: InputEvent) -> void:
-    if review_dir!="" or touch_root==null: return
-    touch_router.route(e,touch_root,get_viewport(),grab,drag,func(_p: Vector2): release_tool())
 
 func _unhandled_input(e: InputEvent) -> void:
     if review_dir!="": return

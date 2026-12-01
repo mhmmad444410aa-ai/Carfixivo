@@ -2,11 +2,11 @@ extends Node3D
 # Reuse the approved physical workshop and car, never a screenshot.
 const REPAIR = preload("res://scenes/RepairBay.tscn")
 var bay
-var touch_router=preload("res://scripts/touch_router.gd").new()
 var touch_root: Control
 var camera: Camera3D
 var car: Node3D
 var surface_faces := PackedVector3Array()
+var broadphase=preload("res://scripts/screen_triangles.gd").new()
 var spots: Array[Dictionary] = []
 var side := 0
 var stage := 0
@@ -211,18 +211,21 @@ func tube(parent: Node3D,p: Vector3,front: float,back: float,length: float,color
 
 func collect_faces() -> void:
     surface_faces.clear()
+    broadphase.clear()
     for entry in car.find_children("*","MeshInstance3D",true,false):
         var m=entry as MeshInstance3D
         if m.mesh==null or not m.is_visible_in_tree(): continue
         for point in m.mesh.get_faces():
             surface_faces.append(m.global_transform*point)
+    for i in range(0,surface_faces.size()-2,3):
+        broadphase.insert(camera,surface_faces[i],surface_faces[i+1],surface_faces[i+2],i)
 
 func surface_at(p: Vector2) -> Dictionary:
     var origin=camera.project_ray_origin(p)
     var direction=camera.project_ray_normal(p)
     var nearest=INF
     var result: Dictionary={}
-    for i in range(0,surface_faces.size()-2,3):
+    for i in broadphase.query(p):
         var a=surface_faces[i]
         var b=surface_faces[i+1]
         var c=surface_faces[i+2]
@@ -478,6 +481,8 @@ func create_hud() -> void:
     restart=bay.rail_button(root,"Replay","Wash again","done",2,Color("#31896f"))
     restart.pressed.connect(func(): get_tree().reload_current_scene())
     restart.visible=false
+    var home_button: Button=bay.rail_button(root,"Home","Home","brand",3,Color("#e5b342"))
+    home_button.pressed.connect(func(): get_tree().change_scene_to_file("res://scenes/MainMenu.tscn"))
 
 func refresh() -> void:
     var labels=["RINSE THE DIRT","SCRUB WITH SPONGE","RINSE THE FOAM"]
@@ -626,10 +631,6 @@ func _process(delta: float) -> void:
     clock+=delta
     advance_runoff()
     if review_dir=="": update_spray()
-
-func _input(e: InputEvent) -> void:
-    if review_dir!="" or touch_root==null: return
-    touch_router.route(e,touch_root,get_viewport(),grab,drag,func(_p: Vector2): drop_tool())
 
 func _unhandled_input(e: InputEvent) -> void:
     if review_dir!="": return
