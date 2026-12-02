@@ -5,6 +5,8 @@ const CAR_BOX = Rect2(342,190,596,420)
 const HUB = Vector2(585,365)
 const TRAY = Vector2(1015,445)
 const WHEEL_SIZE = Vector2(280,230)
+const OLD_TYRE_TINT = Color(0.69,0.63,0.55,1.0)
+const NEW_TYRE_TINT = Color.WHITE
 var job = State.new()
 var textures: Dictionary = {}
 var sound: AudioStreamPlayer
@@ -189,7 +191,8 @@ func start_job(kind: String, idx: int = -1) -> void:
         job.reset(kind)
     queue_redraw()
 func bolt_pos(i: int) -> Vector2:
-    return HUB+Vector2.from_angle(i*TAU/5.0-PI/2)*55
+    var angle = i*TAU/5.0-PI/2
+    return HUB+Vector2(0,-40)+Vector2(cos(angle)*34,sin(angle)*23)
 func _draw() -> void:
     hitboxes.clear()
     var bay = screen if screen in ["wash","wheel","paint"] else "garage"
@@ -208,7 +211,12 @@ func _draw() -> void:
             var r = Rect2(87+(i%6)*184,132+int(i/6)*137,167,119)
             var open = i<=unlocked
             var kind = ["spray","wrench","paint"][i%3]
-            btn(r,("%02d"% (i+1)) if open else "🔒","job_%d"%i if open else "locked",Color("#237bb6") if open else Color("#46566b"),"tool_"+kind if open else "")
+            btn(r,"%02d"% (i+1),"job_%d"%i if open else "locked",Color("#237bb6") if open else Color("#46566b"),"tool_"+kind if open else "")
+            if not open:
+                var lock = r.get_center()+Vector2(0,29)
+                draw_arc(lock-Vector2(0,7),9,PI,TAU,20,Color("#c0d0e0"),4,true)
+                draw_rect(Rect2(lock-Vector2(13,5),Vector2(26,18)),Color("#c0d0e0"))
+                draw_circle(lock+Vector2(0,3),3,Color("#46566b"))
             if i<unlocked:
                 label_at("★",r.get_center()+Vector2(42,35),24,Color("#ffdb62"))
     elif screen == "settings":
@@ -244,23 +252,35 @@ func _draw() -> void:
         progress()
     elif screen == "wheel":
         image_at("car_0",Rect2(160,155,520,365),Color(.60,.64,.7,1))
-        panel(Rect2(393,178,390,390),Color("#25445a"),35)
+        draw_circle(HUB,179,Color("#18364d"))
+        draw_arc(HUB,179,0,TAU,100,Color("#87a9bf"),4,true)
+        draw_arc(HUB,167,0,TAU,100,Color("#3c6079"),2,true)
+        panel(Rect2(860,565,355,66),Color("#243f53"),18)
+        label_at(t("TYRE RACK","حامل الإطارات","SUPORTE"),Vector2(1037,598),24)
         image_at("hub",Rect2(HUB-Vector2(139,139),Vector2(278,278)))
         if job.tyre_installed:
-            image_at("tyre",Rect2((wheel_pos if dragging else HUB)-WHEEL_SIZE*.5,WHEEL_SIZE))
+            image_at("tyre",Rect2((wheel_pos if dragging else HUB)-WHEEL_SIZE*.5,WHEEL_SIZE),OLD_TYRE_TINT if job.phase<2 else NEW_TYRE_TINT)
         elif dragging:
-            image_at("tyre",Rect2(wheel_pos-WHEEL_SIZE*.5,WHEEL_SIZE))
+            image_at("tyre",Rect2(wheel_pos-WHEEL_SIZE*.5,WHEEL_SIZE),NEW_TYRE_TINT)
         else:
-            image_at("tyre",Rect2(TRAY-WHEEL_SIZE*.5,WHEEL_SIZE))
+            image_at("tyre",Rect2(TRAY-WHEEL_SIZE*.5,WHEEL_SIZE),NEW_TYRE_TINT)
+        if job.phase==2 and not dragging:
+            label_at(t("NEW TYRE","إطار جديد","PNEU NOVO"),Vector2(TRAY.x,TRAY.y-138),23,Color("#9bf1c8"))
         if job.phase in [0,3]:
             for i in range(5):
                 var p = bolt_pos(i)
-                if not job.bolts[i]:
+                var fitted = (job.phase==0 and not job.bolts[i]) or (job.phase==3 and job.bolts[i])
+                draw_circle(p,8,Color("#222a34"))
+                if fitted:
                     var hex = PackedVector2Array()
                     for j in range(6):
-                        hex.append(p+Vector2.from_angle(j*TAU/6)*14)
-                    draw_colored_polygon(hex,Color("#d1dae3"))
-                    draw_arc(p,14,0,TAU,20,Color("#536b80"),4,true)
+                        hex.append(p+Vector2.from_angle(j*TAU/6)*7)
+                    draw_colored_polygon(hex,Color("#e1e8ed"))
+                    draw_circle(p-Vector2(2,2),2,Color.WHITE)
+                else:
+                    draw_arc(p,10,0,TAU,24,Color("#b4c6d4"),2,true)
+                if not job.bolts[i]:
+                    draw_arc(p,13,0,TAU,24,Color("#ffdb62"),2,true)
             if down:
                 image_at("tool_wrench",Rect2(pointer+Vector2(-16,0),Vector2(105,105)))
         var texts = [t("Unscrew the five bolts","فك البراغي الخمسة","Solte os parafusos"),t("Drag old tyre to the tray","اسحب الإطار إلى الحامل","Retire o pneu"),t("Drag tyre onto the hub","ركّب الإطار على المحور","Encaixe o pneu"),t("Tighten the five bolts","شد البراغي الخمسة","Aperte os parafusos")]
@@ -379,11 +399,16 @@ func work(p: Vector2) -> void:
         if dragging:
             wheel_pos=p
         elif job.phase in [0,3]:
+            var closest = -1
+            var distance = 22.0
             for i in range(5):
-                if p.distance_to(bolt_pos(i))<24 and job.bolt_hit(i):
-                    burst(bolt_pos(i))
-                    play_sfx("tap")
-                    break
+                var d = p.distance_to(bolt_pos(i))
+                if d<distance and not job.bolts[i]:
+                    closest=i
+                    distance=d
+            if closest>=0 and job.bolt_hit(closest):
+                burst(bolt_pos(closest))
+                play_sfx("tap")
             if job.done: finish()
 func action(a: String) -> void:
     down=false
