@@ -1,0 +1,2 @@
+# Android preview export fix
+Run 46485939467 passed gameplay checks and Godot APK signing, then failed the strict export log check with `ERROR: No project icon specified`. Assign a 512px SVG based on the existing original brand artwork in project.godot and Android launcher configuration. Add preflight icon existence/config checks and verify launcher icon metadata in the APK. Keep all gameplay tests and export error checks enabled. This is a temporary preview icon, not new final commercial artwork. New APK requires successful CI; no mobile device test yet.

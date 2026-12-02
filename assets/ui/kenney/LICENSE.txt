@@ -1,0 +1,5 @@
+Kenney UI Pack 2.0 — Created/distributed by Kenney (www.kenney.nl).
+License: Creative Commons Zero (CC0 1.0 Universal).
+https://creativecommons.org/publicdomain/zero/1.0/
+Publisher source: https://kenney.nl/assets/ui-pack
+PNG copies sourced from pinned shorepine/kenney mirror; see provenance.json.

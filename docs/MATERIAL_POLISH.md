@@ -1,0 +1,2 @@
+# Material and workshop polish
+Default vehicle is the existing detailed Spectral GT, not a new model download. Preserve original textures; adjust named paint, tyre and metal materials independently. Add a second imported trolley, wall light geometry, fill lighting and lighter epoxy tile finish. No wash or APK. Existing three-vehicle rendered regression must pass; visual quality remains subject to screenshot review. Clearcoat appearance depends on renderer support.

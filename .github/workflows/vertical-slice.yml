@@ -1,0 +1,151 @@
+name: Carfixivo 3D Android preview
+on:
+  push:
+    branches: [main, external-art-rebuild]
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  vertical-slice:
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - name: Import actual licensed models
+        run: |
+          set -euo pipefail
+          npm install --prefix /tmp/carfixivo-gltf @gltf-transform/cli@4.5.0
+          python3 tools/import_3d_slice.py
+      - name: Prepare Godot and software renderer
+        run: |
+          set -euo pipefail
+          sudo apt-get update -qq
+          sudo apt-get install -y xvfb libgl1-mesa-dri python3-pil
+          python3 tools/import_menu_ui.py
+          curl -fL --retry 3 https://github.com/godotengine/godot-builds/releases/download/4.6-stable/Godot_v4.6-stable_linux.x86_64.zip -o /tmp/godot.zip
+          unzip -q /tmp/godot.zip -d /tmp/godot
+      - name: Import and test actual 3D interaction
+        run: |
+          set -euo pipefail
+          GODOT=/tmp/godot/Godot_v4.6-stable_linux.x86_64
+          test -s assets/ui/preview_icon.svg
+          grep -Fx 'config/icon="res://assets/ui/preview_icon.svg"' project.godot
+          "$GODOT" --headless --path . --editor --import --quit 2>&1 | tee review_output/import.log
+          if grep -E 'SCRIPT ERROR|Parse Error|^ERROR:' review_output/import.log; then exit 1; fi
+          for vehicle in 0 1; do
+            if [ "$vehicle" = 0 ]; then folder=compact; else folder=coupe; fi
+            mkdir -p "review_output/$folder"
+            timeout 100 xvfb-run -a -s "-screen 0 1280x720x24" "$GODOT" --path . --rendering-method gl_compatibility --audio-driver Dummy --resolution 1280x720 res://scenes/RepairBay.tscn -- --vehicle="$vehicle" --review="$PWD/review_output/$folder" 2>&1 | tee "review_output/$folder/gameplay.log"
+            if grep -E 'SCRIPT ERROR|Parse Error|^ERROR:' "review_output/$folder/gameplay.log"; then exit 1; fi
+            grep -F 'PASS: actual projected 3D interaction' "review_output/$folder/gameplay.log"
+            test -s "review_output/$folder/visibility-report.json"
+            for n in 00-workshop-exterior 01-inspection 02-loosen 03-exposed-hub 04-refit 05-service-complete; do test -s "review_output/$folder/$n.png"; done
+          done
+          python3 tools/cozy_gameplay_sheet.py
+          for vehicle in 0 1; do
+            if [ "$vehicle" = 0 ]; then folder=compact; else folder=coupe; fi
+            mkdir -p "review_output/wash/$folder"
+            timeout 300 xvfb-run -a -s "-screen 0 1280x720x24" "$GODOT" --path . --rendering-method gl_compatibility --audio-driver Dummy --resolution 1280x720 res://scenes/WashBay.tscn -- --vehicle="$vehicle" --wash-review="$PWD/review_output/wash/$folder" 2>&1 | tee "review_output/wash/$folder/gameplay.log"
+            if grep -E 'SCRIPT ERROR|Parse Error|^ERROR:' "review_output/wash/$folder/gameplay.log"; then exit 1; fi
+            grep -F 'PASS: real mesh wash' "review_output/wash/$folder/gameplay.log"
+            test -s "review_output/wash/$folder/wash-report.json"
+            for n in 01-dirty 02-spray 02b-runoff 03-foam 04-second-side 05-clean; do test -s "review_output/wash/$folder/$n.png"; done
+          done
+          python3 tools/wash_sheet.py
+          for vehicle in 0 1; do
+            if [ "$vehicle" = 0 ]; then folder=compact; else folder=coupe; fi
+            mkdir -p "review_output/paint/$folder"
+            timeout 300 xvfb-run -a -s "-screen 0 1280x720x24" "$GODOT" --path . --rendering-method gl_compatibility --audio-driver Dummy --resolution 1280x720 res://scenes/PaintBay.tscn -- --vehicle="$vehicle" --paint-review="$PWD/review_output/paint/$folder" --paint-store="$PWD/review_output/paint-save.cfg" 2>&1 | tee "review_output/paint/$folder/gameplay.log"
+            if grep -E 'SCRIPT ERROR|Parse Error|^ERROR:' "review_output/paint/$folder/gameplay.log"; then exit 1; fi
+            grep -F 'PASS: selective progressive paint' "review_output/paint/$folder/gameplay.log"
+            test -s "review_output/paint/$folder/paint-report.json"
+            for n in 01-original 02-spray 03-second-side 04-finished; do test -s "review_output/paint/$folder/$n.png"; done
+          done
+          python3 tools/paint_sheet.py
+          mkdir -p review_output/touch
+          timeout 180 xvfb-run -a -s "-screen 0 1280x720x24" "$GODOT" --path . --rendering-method gl_compatibility --audio-driver Dummy --resolution 1280x720 --script res://tests/touch_navigation.gd -- --vehicle-store="$PWD/review_output/touch/vehicle.cfg" --paint-store="$PWD/review_output/touch/paint.cfg" 2>&1 | tee review_output/touch/navigation.log
+          if grep -E 'SCRIPT ERROR|Parse Error|^ERROR:' review_output/touch/navigation.log; then exit 1; fi
+          grep -F 'PASS: standard GUI navigation' review_output/touch/navigation.log
+          for vehicle in 0 1; do
+            for scene in repair wash; do
+              if [ "$scene" = repair ]; then path=res://scenes/RepairBay.tscn; else path=res://scenes/WashBay.tscn; fi
+              timeout 180 xvfb-run -a -s "-screen 0 1280x720x24" "$GODOT" --path . --rendering-method gl_compatibility --audio-driver Dummy --resolution 1280x720 "$path" -- --vehicle="$vehicle" --paint-store="$PWD/review_output/paint-save.cfg" --verify-paint-"$scene" 2>&1 | tee "review_output/paint/restore-$vehicle-$scene.log"
+              if grep -E 'SCRIPT ERROR|Parse Error|^ERROR:' "review_output/paint/restore-$vehicle-$scene.log"; then exit 1; fi
+              grep -F "PASS: persisted paint restored in $scene" "review_output/paint/restore-$vehicle-$scene.log"
+            done
+          done
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: actual-3d-repair-gameplay-review
+          path: review_output/
+          if-no-files-found: error
+
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+      - name: Set up Android SDK
+        uses: android-actions/setup-android@v3
+        with:
+          packages: 'platform-tools'
+          log-accepted-android-sdk-licenses: 'false'
+      - name: Prepare SDK and export templates
+        shell: bash
+        run: |
+          set -euo pipefail
+          sdkmanager --install "platform-tools" "build-tools;35.0.1" "platforms;android-35"
+          test -d "$ANDROID_HOME"
+          test -x "$ANDROID_HOME/build-tools/35.0.1/apksigner"
+          chmod +x /tmp/godot/Godot_v4.6-stable_linux.x86_64
+          curl -fL --retry 3 https://github.com/godotengine/godot-builds/releases/download/4.6-stable/Godot_v4.6-stable_export_templates.tpz -o /tmp/templates.tpz
+          unzip -q /tmp/templates.tpz -d /tmp/templates
+          mkdir -p "$HOME/.local/share/godot/export_templates/4.6.stable" "$HOME/.config/godot" "$HOME/.android"
+          cp -a /tmp/templates/templates/. "$HOME/.local/share/godot/export_templates/4.6.stable/"
+          test -s "$HOME/.local/share/godot/export_templates/4.6.stable/android_debug.apk"
+          test -s "$HOME/.local/share/godot/export_templates/4.6.stable/android_release.apk"
+          test -x "$JAVA_HOME/bin/java"
+          test -x "$ANDROID_HOME/platform-tools/adb"
+          "$ANDROID_HOME/build-tools/35.0.1/apksigner" version
+          if [ ! -f "$HOME/.android/debug.keystore" ]; then
+            keytool -genkeypair -keystore "$HOME/.android/debug.keystore" -storepass android -keypass android -alias androiddebugkey -keyalg RSA -keysize 2048 -validity 10000 -dname "CN=Android Debug,O=Android,C=US"
+          fi
+          printf '[gd_resource type="EditorSettings" format=3]\n\n[resource]\nexport/android/android_sdk_path = "%s"\nexport/android/java_sdk_path = "%s"\nexport/android/debug_keystore = "%s"\n' "$ANDROID_HOME" "$JAVA_HOME" "$HOME/.android/debug.keystore" > "$HOME/.config/godot/editor_settings-4.6.tres"
+      - name: Export verified Android preview
+        shell: bash
+        run: |
+          set -euo pipefail
+          GODOT=/tmp/godot/Godot_v4.6-stable_linux.x86_64
+          mkdir -p build
+          export GODOT_ANDROID_KEYSTORE_DEBUG_PATH="$HOME/.android/debug.keystore"
+          export GODOT_ANDROID_KEYSTORE_DEBUG_USER=androiddebugkey
+          export GODOT_ANDROID_KEYSTORE_DEBUG_PASSWORD=android
+          "$GODOT" --headless --verbose --path . --export-debug "Android Preview" build/Carfixivo-preview.apk 2>&1 | tee /tmp/export.log
+          if grep -E 'SCRIPT ERROR|Parse Error|^ERROR:' /tmp/export.log; then exit 1; fi
+          test -s build/Carfixivo-preview.apk
+          "$ANDROID_HOME/build-tools/35.0.1/apksigner" verify --print-certs build/Carfixivo-preview.apk | tee build/signature.txt
+          "$ANDROID_HOME/build-tools/35.0.1/aapt" dump badging build/Carfixivo-preview.apk > build/package.txt
+          grep -F "package: name='com.mhmmad.carfixivo.preview'" build/package.txt
+          grep -E "^application-icon-[0-9]+:" build/package.txt
+          (cd build && sha256sum Carfixivo-preview.apk > SHA256SUMS.txt)
+          stat -c 'APK size: %s bytes' build/Carfixivo-preview.apk | tee build/size.txt
+      - name: Preserve export diagnostic log
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: android-export-diagnostics
+          path: /tmp/export.log
+          if-no-files-found: ignore
+      - uses: actions/upload-artifact@v4
+        with:
+          name: Carfixivo-Android-preview-APK
+          path: |
+            build/Carfixivo-preview.apk
+            build/SHA256SUMS.txt
+            build/signature.txt
+            build/package.txt
+            build/size.txt
+          if-no-files-found: error

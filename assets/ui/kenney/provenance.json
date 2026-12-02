@@ -1,0 +1,23 @@
+{
+  "source": "https://kenney.nl/assets/ui-pack",
+  "license": "CC0-1.0",
+  "mirror": "https://github.com/shorepine/kenney/tree/3694c6879e487c108f55677be7dd2ca75b07cc3b/ui/UI%20Pack",
+  "files": {
+    "assets/ui/kenney/blue.png": {
+      "path": "ui/UI Pack/Blue/Double/button_rectangle_depth_flat.png",
+      "git_blob_sha": "83e53e74a37ba220a54405a36864f0555b92b1e9"
+    },
+    "assets/ui/kenney/green.png": {
+      "path": "ui/UI Pack/Green/Double/button_rectangle_depth_flat.png",
+      "git_blob_sha": "cb0645756ba9388bb4dc10fa3a2115ed31acc645"
+    },
+    "assets/ui/kenney/red.png": {
+      "path": "ui/UI Pack/Red/Double/button_rectangle_depth_flat.png",
+      "git_blob_sha": "01883b0eb9754128d6c8c9425340f04ee9f65c2d"
+    },
+    "assets/ui/kenney/yellow.png": {
+      "path": "ui/UI Pack/Yellow/Double/button_rectangle_depth_flat.png",
+      "git_blob_sha": "b73c81bd6d87deb0989f4133687082dbf60c4569"
+    }
+  }
+}
