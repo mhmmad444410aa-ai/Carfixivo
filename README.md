@@ -1,3 +1,6 @@
 # Carfixivo — real 3D restoration (0.6.0 preview)
 
 Restored the previously successful Godot 4.6 mesh-based implementation (two GLB vehicles, independent wheels, 3D repair, two-sided wash and progressive body paint). The 2.5D prototype remains in backup-2d-preview-2026-12-02, not in the active game. Native screen-touch routing is shared across all four scenes; mouse remains supported on desktop. The Android preview workflow tests projected 3D interactions, native touch navigation, paint persistence, and APK signatures before publishing an artifact. Device performance and visual quality require hands-on verification. This is a preview, not a commercial release. The original model import pipeline and existing icon are retained pending new art review.
+
+## 0.6.1 — stability checkpoint
+Restores saved paint in the showroom, commits vehicle selection only after save succeeds, cancels active touches on application pause or focus loss in all scenes, and adds regression checks for interrupted gestures and independent showroom paint. All existing mesh-render and Android export tests remain required. This is stage 1, not the full 20-item roadmap.

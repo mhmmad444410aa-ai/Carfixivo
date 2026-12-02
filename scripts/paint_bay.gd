@@ -683,7 +683,8 @@ func _process(delta: float) -> void:
                 advance_paint(PAINT_TICK)
 
 func _notification(what: int) -> void:
-    if what==NOTIFICATION_APPLICATION_FOCUS_OUT and spray_audio!=null:
+    if what in [NOTIFICATION_APPLICATION_FOCUS_OUT,NOTIFICATION_APPLICATION_PAUSED] and is_instance_valid(spray_audio):
+        touch_router.cancel()
         release_tool()
         finger=-1
 

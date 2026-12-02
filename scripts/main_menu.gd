@@ -90,6 +90,7 @@ func show_car() -> void:
     display_car.scale*=4.5/maxf(.01,maxf(b.size.x,maxf(b.size.y,b.size.z)))
     b=vehicle_bounds()
     display_car.position+=Vector3(-b.get_center().x,-b.position.y+.025,-b.get_center().z)
+    preload("res://scripts/vehicle_materials.gd").apply_saved(display_car,selected)
     info.text=["COMPACT • 01","SPORT COUPE • 02"][selected]
 func vehicle_bounds() -> AABB:
     var b=AABB()
@@ -158,12 +159,14 @@ func make_button(rail: VBoxContainer,id: String,txt: String,icon: String,tone: S
         else: open_scene(path))
     actions.append(b)
 func change_car() -> void:
-    selected=(selected+1)%2
+    var next=(selected+1)%VEHICLES.size()
     var cfg=ConfigFile.new()
-    cfg.set_value("garage","vehicle",selected)
+    cfg.set_value("garage","vehicle",next)
     if cfg.save(prefs_path())!=OK:
         loading_label.text="Could not save selection"
         return
+    selected=next
+    loading_label.text=""
     show_car()
 func open_scene(path: String) -> void:
     if pending!="": return
@@ -211,3 +214,7 @@ func _input(e: InputEvent) -> void:
 
 func ignore_touch(_p: Vector2) -> void:
     pass
+
+func _notification(what: int) -> void:
+    if what in [NOTIFICATION_APPLICATION_FOCUS_OUT,NOTIFICATION_APPLICATION_PAUSED]:
+        if touch_router!=null: touch_router.cancel()

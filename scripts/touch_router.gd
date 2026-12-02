@@ -50,3 +50,11 @@ func route(e: InputEvent,root: Control,viewport: Viewport,down: Callable,drag: C
                 target.modulate=old_modulate.darkened(.22) if not target.disabled and target.get_global_rect().has_point(e.position) else old_modulate
         else:
             drag.call(e.position)
+
+# Cancel on application focus loss without emitting a button press.
+func cancel() -> void:
+    if is_instance_valid(target):
+        target.modulate=old_modulate
+    finger=-1
+    target=null
+    on_ui=false

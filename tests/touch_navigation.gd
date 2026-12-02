@@ -62,6 +62,11 @@ func run() -> void:
     change_scene_to_file(menu)
     if not await scene_ready(menu): return
     var initial=int(current_scene.selected)
+    var garage_pos=button("Garage").get_global_rect().get_center()
+    touch(garage_pos,true)
+    current_scene.notification(Node.NOTIFICATION_APPLICATION_FOCUS_OUT)
+    touch(garage_pos,false)
+    if not check(int(current_scene.selected)==initial and current_scene.touch_router.finger==-1,"Focus loss must cancel pending menu click"): return
     for i in range(10):
         if not await click("Garage"): return
         if not check(int(current_scene.selected)==(initial+i+1)%2,"Main menu click lost or duplicated"): return
@@ -76,6 +81,10 @@ func run() -> void:
     var game=current_scene
     await tap(game.cam.unproject_position(game.socket))
     if not check(game.phase==1,"Touch wheel inspection failed"): return
+    touch(game.cam.unproject_position(game.ratchet.global_position),true)
+    if not check(game.dragging=="tool","Ratchet pickup failed"): return
+    game.notification(Node.NOTIFICATION_APPLICATION_FOCUS_OUT)
+    if not check(game.dragging=="" and game.touch_router.finger==-1 and game.phase==1,"Repair interruption did not reset tool safely"): return
     if not await click("Wash"): return
     if not await scene_ready(wash): return
     game=current_scene
@@ -86,6 +95,11 @@ func run() -> void:
     slide(point,home)
     touch(point,false)
     if not check(game.visited>0 and not game.held,"Touch wash stroke or release failed"): return
+    home=game.camera.unproject_position(game.tool.global_position)
+    touch(home,true)
+    if not check(game.held,"Wash interruption test could not grab tool"): return
+    game.notification(Node.NOTIFICATION_APPLICATION_PAUSED)
+    if not check(not game.held and not game.spray_active and game.touch_router.finger==-1,"Wash interruption left tool active"): return
     if not await click("Paint"): return
     if not await scene_ready(paint): return
     game=current_scene
@@ -100,6 +114,11 @@ func run() -> void:
     await create_timer(.5).timeout
     touch(point,false)
     if not check(game.paint_started and game.paint_elapsed>0.0 and not game.held and not game.spray_audio.playing,"Touch paint deposition or release failed"): return
+    home=game.cam.unproject_position(game.gun.global_position)
+    touch(home,true)
+    slide(point,home)
+    game.notification(Node.NOTIFICATION_APPLICATION_PAUSED)
+    if not check(not game.held and not game.spray_audio.playing and game.touch_router.finger==-1,"Paint interruption left spray or finger active"): return
     if not await click("Wash"): return
     if not await scene_ready(wash): return
     if not await click("Repair"): return
@@ -112,5 +131,17 @@ func run() -> void:
     if not await scene_ready(menu): return
     if not await click("Paint"): return
     if not await scene_ready(paint): return
-    print("PASS: standard GUI navigation, ten menu clicks, repair inspection, wash drag, paint palette and duration spray")
+    if not await click("Home"): return
+    if not await scene_ready(menu): return
+    var store=preload("res://scripts/vehicle_store.gd")
+    if not check(store.save("compact-car",3,1)==OK and store.save("coupe",5,2)==OK,"Could not seed independent saved paint"): return
+    for i in range(2):
+        if not await click("Garage"): return
+        var car_menu=current_scene
+        var coat=car_menu.display_car.find_child("SavedPaintCoat",true,false)
+        if not check(coat!=null,"Saved paint missing from showroom"): return
+        var expected_color=3 if int(car_menu.selected)==0 else 5
+        var expected_finish=1 if int(car_menu.selected)==0 else 2
+        if not check(int(coat.get_meta("saved_color"))==expected_color and int(coat.get_meta("saved_finish"))==expected_finish,"Showroom restored wrong paint"): return
+    print("PASS: standard GUI navigation, ten menu clicks, repair inspection, wash drag, paint palette and duration spray, application interruption and showroom saved paint")
     quit()

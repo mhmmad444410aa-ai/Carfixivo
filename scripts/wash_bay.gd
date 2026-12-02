@@ -717,3 +717,8 @@ func _input(e: InputEvent) -> void:
 
 func touch_release(_p: Vector2) -> void:
     drop_tool()
+
+func _notification(what: int) -> void:
+    if what in [NOTIFICATION_APPLICATION_FOCUS_OUT,NOTIFICATION_APPLICATION_PAUSED] and review_dir=="" and is_instance_valid(tool) and is_instance_valid(jet):
+        touch_router.cancel()
+        drop_tool()

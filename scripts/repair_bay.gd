@@ -918,3 +918,8 @@ func _input(e: InputEvent) -> void:
     if testing or not ready_ok or not is_instance_valid(hud_root): return
     if e is InputEventScreenTouch or e is InputEventScreenDrag:
         touch_router.route(e,hud_root,get_viewport(),press,move,release)
+
+func _notification(what: int) -> void:
+    if what in [NOTIFICATION_APPLICATION_FOCUS_OUT,NOTIFICATION_APPLICATION_PAUSED] and ready_ok and not testing:
+        touch_router.cancel()
+        release(Vector2(-10000,-10000))
