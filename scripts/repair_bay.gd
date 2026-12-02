@@ -52,6 +52,13 @@ const FLOOR_SHADER = preload("res://assets/materials/service_floor.gdshader")
 var hud_step_icons: Array[PanelContainer] = []
 var hud_symbol: TextureRect
 var hud_root: Control
+var brake_disc: MeshInstance3D
+var brake_caliper: MeshInstance3D
+var worn_material_count=0
+var ratchet_sound: AudioStreamPlayer
+var fit_sound: AudioStreamPlayer
+var ratchet_rest := Vector3.ZERO
+const SFX=preload("res://scripts/service_sfx.gd")
 
 func material(c: Color, metallic: float = 0.0, roughness: float = .6) -> StandardMaterial3D:
     var m = StandardMaterial3D.new()
@@ -429,9 +436,13 @@ func _ready() -> void:
     new_tray.y=service_y+radius+.10
     replacement.global_position=new_tray
     replacement.visible=false
+    build_brakes(radius)
+    ratchet_sound=SFX.make_player(self,"ratchet")
+    fit_sound=SFX.make_player(self,"fit")
     ratchet=model("ratchet")
     sized(ratchet,.85)
     ratchet.global_position=tool_home
+    ratchet_rest=ratchet.rotation_degrees
     ratchet.visible=false
     # Separate, colour-coded stations; spare wheels rest on their own trays.
     for idx in range(2):
@@ -496,6 +507,49 @@ func verify_saved_paint() -> void:
     if not await visible_pixels([saved],5000,"saved_paint_repair"): return
     print("PASS: persisted paint restored in repair")
     get_tree().quit()
+
+func build_brakes(radius: float) -> void:
+    brake_disc=MeshInstance3D.new()
+    brake_disc.name="BrakeDisc"
+    var disc=CylinderMesh.new()
+    disc.top_radius=radius*.77
+    disc.bottom_radius=radius*.77
+    disc.height=.045
+    disc.radial_segments=40
+    brake_disc.mesh=disc
+    brake_disc.material_override=material(Color("#a0a7a9"),.72,.42)
+    add_child(brake_disc)
+    brake_disc.rotation_degrees.z=90
+    brake_disc.global_position=socket-outward*.12
+    brake_caliper=MeshInstance3D.new()
+    brake_caliper.name="BrakeCaliper"
+    var shape=BoxMesh.new()
+    shape.size=Vector3(.12,radius*.39,radius*.33)
+    brake_caliper.mesh=shape
+    brake_caliper.material_override=material(Color("#b94b36"),.2,.42)
+    add_child(brake_caliper)
+    brake_caliper.global_position=socket-outward*.13+axis_u*radius*.70
+    # Keep additional components hidden until the old wheel is removed.
+    brake_disc.visible=false
+    brake_caliper.visible=false
+
+func mark_worn_wheel() -> void:
+    if worn_material_count>0: return
+    var meshes=wheel.find_children("*","MeshInstance3D",true,false)
+    if wheel is MeshInstance3D: meshes.push_front(wheel)
+    for entry in meshes:
+        var m=entry as MeshInstance3D
+        if m.mesh==null: continue
+        for i in range(m.mesh.get_surface_count()):
+            var original=m.get_active_material(i) as StandardMaterial3D
+            if original==null: continue
+            var used=original.duplicate() as StandardMaterial3D
+            var c=used.albedo_color
+            used.albedo_color=Color(c.r*.63,c.g*.53,c.b*.42,c.a)
+            used.roughness=.92
+            used.metallic=0.0
+            m.set_surface_override_material(i,used)
+            worn_material_count+=1
 
 func camera_wide() -> void:
     cam.position=Vector3(7.8,service_y+3.4,6.8)
@@ -710,6 +764,7 @@ func press(p: Vector2) -> void:
     pointer=p
     if phase==0 and near(p,socket,100):
         phase=1
+        mark_worn_wheel()
         camera_close()
         ratchet.visible=true
         for lug in lugs: lug.visible=true
@@ -737,6 +792,9 @@ func release(p: Vector2) -> void:
         if near(p,old_tray,110):
             wheel.global_position=old_tray
             phase=3
+            brake_disc.visible=true
+            brake_caliper.visible=true
+            fit_sound.play()
             replacement.visible=true
         else:
             wheel.global_transform=wheel_original
@@ -744,6 +802,9 @@ func release(p: Vector2) -> void:
         if near(p,socket,100):
             replacement.global_transform=wheel_original
             phase=4
+            brake_disc.visible=false
+            brake_caliper.visible=false
+            fit_sound.play()
             loose.fill(false)
             for lug in lugs: lug.visible=true
             ratchet.visible=true
@@ -751,6 +812,7 @@ func release(p: Vector2) -> void:
             replacement.global_position=new_tray
     elif dragging=="tool":
         ratchet.global_position=tool_home
+        ratchet.rotation_degrees=ratchet_rest
     dragging=""
     held_lug=-1
     held_time=0
@@ -759,10 +821,13 @@ func release(p: Vector2) -> void:
 func advance_hold(delta: float) -> void:
     if dragging!="tool" or not phase in [1,4]: return
     var found=-1
+    var best=25.0
     for i in range(5):
-        if not loose[i] and near(pointer,lugs[i].global_position,25):
+        if loose[i] or cam.is_position_behind(lugs[i].global_position): continue
+        var distance=cam.unproject_position(lugs[i].global_position).distance_to(pointer)
+        if distance<best:
             found=i
-            break
+            best=distance
     if found<0:
         held_lug=-1
         held_time=0
@@ -771,9 +836,10 @@ func advance_hold(delta: float) -> void:
         held_lug=found
         held_time=0
     held_time+=delta
-    ratchet.rotation_degrees.x=sin(held_time*40)*18
+    ratchet.rotation_degrees=ratchet_rest+Vector3(sin(held_time*40)*18,0,0)
     if held_time<duration: return
     loose[found]=true
+    ratchet_sound.play()
     if phase==1:
         lugs[found].visible=false
     else:
@@ -788,7 +854,8 @@ func advance_hold(delta: float) -> void:
             phase=5
             ratchet.visible=false
         dragging=""
-        ratchet.position=tool_home
+        ratchet.global_position=tool_home
+        ratchet.rotation_degrees=ratchet_rest
     update_ui()
 
 func _process(delta: float) -> void:
@@ -873,7 +940,7 @@ func review() -> void:
     if not await visible_pixels([full_shell],8000,"workshop_background"): return
     await capture("01-inspection")
     press(cam.unproject_position(socket))
-    if not require(phase==1,"Inspection hit failed"): return
+    if not require(phase==1 and worn_material_count>0,"Inspection or worn tyre finish failed"): return
     if not await visible_pixels([wheel],4500,"installed_wheel"): return
     if not await visible_pixels([ratchet],350,"ratchet"): return
     await capture("02-loosen")
@@ -891,13 +958,14 @@ func review() -> void:
     move(cam.unproject_position(old_tray))
     release(pointer)
     if not require(phase==3 and wheel.global_position.distance_to(old_tray)<.01,"Old wheel removal failed"): return
+    if not require(brake_disc.visible and brake_caliper.visible,"Brake assembly not exposed"): return
     if not await visible_pixels([hub],800,"exposed_hub"): return
     if not await visible_pixels([replacement],3500,"replacement_in_tray"): return
     await capture("03-exposed-hub")
     press(cam.unproject_position(replacement.global_position))
     move(cam.unproject_position(socket))
     release(pointer)
-    if not require(phase==4 and replacement.global_position.distance_to(socket)<.01,"Replacement fitting failed"): return
+    if not require(phase==4 and replacement.global_position.distance_to(socket)<.01 and not brake_disc.visible and not brake_caliper.visible,"Replacement fitting or brake visibility failed"): return
     if not await visible_pixels([replacement],4500,"refitted_wheel"): return
     await capture("04-refit")
     for i in range(5):

@@ -429,8 +429,8 @@ func build_audio() -> void:
 func stamp(p: Vector3,seconds: float) -> void:
     var uv=local_uv(p)
     var center=uv*float(RES-1)
-    var rx=maxi(3,roundi(.27/maxf(.1,bounds.size.z)*RES))
-    var ry=maxi(3,roundi(.27/maxf(.1,bounds.size.y)*RES))
+    var rx=maxi(3,roundi(.29/maxf(.1,bounds.size.z)*RES))
+    var ry=maxi(3,roundi(.29/maxf(.1,bounds.size.y)*RES))
     var im=coverage[side]
     for y in range(maxi(0,int(center.y)-ry),mini(RES,int(center.y)+ry+1)):
         for x in range(maxi(0,int(center.x)-rx),mini(RES,int(center.x)+rx+1)):
@@ -659,7 +659,7 @@ func update_spray() -> void:
     fan.scale=Vector3(1,1,nozzle.distance_to(impact))
     fan.visible=true
     for i in range(particles.size()):
-        var t=fmod(elapsed*5.0+float(i)/particles.size(),1.0)
+        var t=fmod(elapsed*6.0+float(i)/particles.size(),1.0)
         var n=particles[i]
         n.global_position=nozzle.lerp(impact,t)+fan.global_transform.basis.x.normalized()*sin(float(i)*2.2)*.27*t
         n.scale=Vector3.ONE*(.021+.022*t)

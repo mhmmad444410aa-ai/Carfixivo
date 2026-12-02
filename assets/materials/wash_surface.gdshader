@@ -28,7 +28,7 @@ void fragment() {
         vec2 offset=vec2(hash(cell),hash(cell+vec2(19.2,8.1)))*.25-.125;
         float bubble=length(fract(q)-.5+offset);
         float rim=(1.0-smoothstep(.37,.49,bubble))*smoothstep(.22,.35,bubble);
-        float highlights=clamp(.51+rim*.48+detail*.15,0.0,1.0);
+        float highlights=clamp(.48+rim*.53+detail*.15,0.0,1.0);
         vec3 pale=mix(vec3(.63,.82,.88),vec3(.98,1.0,1.0),highlights);
         ALBEDO=pale;
         ALPHA=mask*strength*smoothstep(0.0,.85,COLOR.a)*(.87+.13*grain);
@@ -38,7 +38,7 @@ void fragment() {
         float core=1.0-smoothstep(boundary-.13,boundary+.04,length(smear));
         float flecks=smoothstep(.59,.80,noise2(UV*18.0+seed+5.0))*(1.0-smoothstep(.57,1.0,length(p)));
         float mask=max(core*.94,flecks*.70)*(1.0-smoothstep(.90,1.0,max(abs(p.x),abs(p.y))));
-        vec3 mud=mix(vec3(.24,.135,.065),vec3(.59,.40,.23),grain);
+        vec3 mud=mix(vec3(.19,.105,.045),vec3(.59,.40,.23),grain);
         ALBEDO=mud*(.87+.22*detail);
         ALPHA=mask*strength*density*(.64+.36*detail);
     }

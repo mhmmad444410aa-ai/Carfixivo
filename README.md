@@ -7,3 +7,6 @@ Restores saved paint in the showroom, commits vehicle selection only after save 
 
 ## 0.7.0 visual stage
 Main menu open-front 3D workshop with modeled roller door, cabinets, shelves and lane markings; directional light shadows; stacked service rail and original depth UI skin; revised scalable launcher artwork. Existing repair, wash, paint and touch behavior is preserved. Visual acceptance and real-device frame rate remain to be checked after CI. The icon is original SVG art, not a claim of a 3D-rendered store asset.
+
+## 0.7.1 — gameplay stage 3A
+Original procedural mechanical sound effects for ratchet, tyre fitting, water and scrubbing; independent worn tyre material finish; exposed 3D brake disc and caliper; nearest projected bolt selection and tool reset; adjusted wash and paint visuals. Tests check tyre material, brake visibility and water sound start/stop. Polishing and scratch repair are reserved for stage 3B after this build succeeds. No music; no conversion to 2D.

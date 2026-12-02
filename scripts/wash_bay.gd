@@ -45,6 +45,9 @@ var runoff_nodes: Array[MeshInstance3D] = []
 var runoff_cursor := 0
 var runoff_last := -10.0
 var runoff_report := 0
+var washer_sound: AudioStreamPlayer
+var scrub_sound: AudioStreamPlayer
+const SFX=preload("res://scripts/service_sfx.gd")
 
 func _ready() -> void:
     for arg in OS.get_cmdline_user_args():
@@ -158,6 +161,8 @@ func _ready() -> void:
         runoff.visible=false
         runoff_nodes.append(runoff)
     job_seed=701+int(bay.vehicle_index)*7919 if review_dir!="" else int(Time.get_ticks_msec())%1000000
+    washer_sound=SFX.make_player(self,"wash",true)
+    scrub_sound=SFX.make_player(self,"scrub",true)
     create_hud()
     if not setup_surface():
         get_tree().quit(3)
@@ -522,9 +527,13 @@ func stroke(p: Vector2) -> void:
     spray_normal=norm
     spray_active=stage!=1
     if stage==1:
+        if washer_sound.playing: washer_sound.stop()
+        if not scrub_sound.playing: scrub_sound.play()
         tool.global_position=pos+norm*.11
         tool.basis=Basis.looking_at(norm,Vector3.UP if absf(norm.dot(Vector3.UP))<.92 else Vector3.RIGHT)
     else:
+        if scrub_sound.playing: scrub_sound.stop()
+        if not washer_sound.playing: washer_sound.play()
         # Avoid aiming the stream straight down the orthographic viewing axis.
         # Keep the nozzle on the visible side of the panel, but offset it
         # laterally in the image so the full fan is readable on both cars.
@@ -583,6 +592,8 @@ func drag(p: Vector2) -> void:
 
 func stop_spray() -> void:
     spray_active=false
+    if is_instance_valid(washer_sound): washer_sound.stop()
+    if is_instance_valid(scrub_sound): scrub_sound.stop()
     jet.visible=false
     for drop in spray_drops: drop.visible=false
     for drop in splash_drops: drop.visible=false
@@ -673,6 +684,7 @@ func review() -> void:
                 if not held: break
                 stroke(point)
                 if expected_side==0 and expected_stage==0 and visited>0 and held and not spray_captured:
+                    if not bay.require(washer_sound.playing,"Water sound did not start"): return
                     if not await bay.visible_pixels([jet],180,"wash_visible_continuous_fan"): return
                     if not await bay.visible_pixels(spray_drops,60,"wash_visible_spray"): return
                     await capture("02-spray")
@@ -684,6 +696,7 @@ func review() -> void:
                     await capture("02b-runoff")
                     spray_captured=true
             drop_tool()
+            if not bay.require(not washer_sound.playing and not scrub_sound.playing,"Wash audio did not stop"): return
             await get_tree().create_timer(.25).timeout
             if expected_side==0 and expected_stage==1:
                 if not await bay.visible_pixels(targets("foam"),1400,"wash_visible_foam"): return
