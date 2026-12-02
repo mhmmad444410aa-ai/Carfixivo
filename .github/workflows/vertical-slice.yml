@@ -65,6 +65,15 @@ jobs:
             for n in 01-original 02-spray 03-second-side 04-finished; do test -s "review_output/paint/$folder/$n.png"; done
           done
           python3 tools/paint_sheet.py
+          for vehicle in 0 1; do
+            if [ "$vehicle" = 0 ]; then folder=compact; else folder=coupe; fi
+            mkdir -p "review_output/polish/$folder"
+            timeout 180 xvfb-run -a -s "-screen 0 1280x720x24" "$GODOT" --path . --rendering-method gl_compatibility --audio-driver Dummy --resolution 1280x720 res://scenes/PolishBay.tscn -- --vehicle="$vehicle" --polish-review="$PWD/review_output/polish/$folder" --paint-store="$PWD/review_output/paint-save.cfg" 2>&1 | tee "review_output/polish/$folder/gameplay.log"
+            if grep -E 'SCRIPT ERROR|Parse Error|^ERROR:' "review_output/polish/$folder/gameplay.log"; then exit 1; fi
+            grep -F 'PASS: 3D surface scratches' "review_output/polish/$folder/gameplay.log"
+            test -s "review_output/polish/$folder/polish-report.json"
+            for n in 01-scratched 02-sanding 03-second-side 04-polished; do test -s "review_output/polish/$folder/$n.png"; done
+          done
           mkdir -p review_output/touch
           timeout 180 xvfb-run -a -s "-screen 0 1280x720x24" "$GODOT" --path . --rendering-method gl_compatibility --audio-driver Dummy --resolution 1280x720 --script res://tests/touch_navigation.gd -- --vehicle-store="$PWD/review_output/touch/vehicle.cfg" --paint-store="$PWD/review_output/touch/paint.cfg" 2>&1 | tee review_output/touch/navigation.log
           if grep -E 'SCRIPT ERROR|Parse Error|^ERROR:' review_output/touch/navigation.log; then exit 1; fi

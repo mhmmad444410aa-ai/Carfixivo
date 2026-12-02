@@ -61,6 +61,11 @@ func run() -> void:
     var menu="res://scenes/MainMenu.tscn"
     change_scene_to_file(menu)
     if not await scene_ready(menu): return
+    if not await click("Polish"): return
+    if not await scene_ready("res://scenes/PolishBay.tscn"): return
+    if not check(current_scene.ready_ok and current_scene.scratches.size()>=3,"Detailing scene not playable"): return
+    if not await click("Home"): return
+    if not await scene_ready(menu): return
     var initial=int(current_scene.selected)
     var shell=current_scene.garage_shell as Node3D
     if not check(shell!=null and shell.get_child_count()>=35,"Showroom real 3D garage geometry missing"): return

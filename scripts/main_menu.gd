@@ -202,10 +202,11 @@ func build_hud() -> void:
     rail.position=Vector2(898,157)
     rail.size=Vector2(334,450)
     rail.mouse_filter=Control.MOUSE_FILTER_IGNORE
-    rail.add_theme_constant_override("separation",14)
+    rail.add_theme_constant_override("separation",10)
     make_button(rail,"Repair","Repair tyres","wrench","blue","res://scenes/RepairBay.tscn")
     make_button(rail,"Wash","Wash car","water","green","res://scenes/WashBay.tscn")
     make_button(rail,"Paint","Paint car","paint","red","res://scenes/PaintBay.tscn")
+    make_button(rail,"Polish","Scratch & polish","inspect","green","res://scenes/PolishBay.tscn")
     make_button(rail,"Garage","Change car","car","yellow","")
     loading_label=label(menu_root,"",Vector2(900,574),Vector2(334,55),20,Color.WHITE)
     loading_label.horizontal_alignment=HORIZONTAL_ALIGNMENT_CENTER
@@ -214,11 +215,11 @@ func make_button(rail: VBoxContainer,id: String,txt: String,icon: String,tone: S
     b.name=id
     rail.add_child(b)
     b.text=txt
-    b.custom_minimum_size=Vector2(334,88)
+    b.custom_minimum_size=Vector2(334,72)
     b.icon=load("res://assets/ui/"+icon+".svg")
     b.expand_icon=true
     b.icon_alignment=HORIZONTAL_ALIGNMENT_LEFT
-    UI.style(b,tone,27)
+    UI.style(b,tone,25)
     b.pressed.connect(func():
         click_sound.play()
         if path=="": change_car()

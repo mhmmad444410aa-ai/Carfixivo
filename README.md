@@ -10,3 +10,6 @@ Main menu open-front 3D workshop with modeled roller door, cabinets, shelves and
 
 ## 0.7.1 — gameplay stage 3A
 Original procedural mechanical sound effects for ratchet, tyre fitting, water and scrubbing; independent worn tyre material finish; exposed 3D brake disc and caliper; nearest projected bolt selection and tool reset; adjusted wash and paint visuals. Tests check tyre material, brake visibility and water sound start/stop. Polishing and scratch repair are reserved for stage 3B after this build succeeds. No music; no conversion to 2D.
+
+## 0.7.2 — gameplay stage 3B
+Independent 3D detailing service using ray-projected scratch meshes on eligible body panels, a modeled rotary tool, gradual two-step sanding and polishing on both sides, original tool sound, interruption safety and a fifth menu button. CI checks rendered scratches, progressive removal, stage order, audio shutoff and both vehicle variants; existing tests remain mandatory. The service is a standalone preview and does not yet connect to the planned career progression.
