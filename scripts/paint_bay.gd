@@ -579,8 +579,13 @@ func stroke(p: Vector2) -> void:
     gun.global_position=at+normal*.9+cam.global_transform.basis.z*.5+lateral
     gun.look_at(at,Vector3.UP)
     impact=at
+    var first_spray=not spray_on
     spray_on=true
     if not spray_audio.playing: spray_audio.play()
+    # Render the first spray immediately. Review mode has no process-driven
+    # spray updates, so it must update every aimed shot for visibility checks.
+    if first_spray or review_dir!="":
+        update_spray()
     # Aiming only updates the hit. Coating depends on elapsed time, not
     # pointer event frequency. Protected surfaces never receive a stamp.
     paint_allowed=hit["paint"] and local_side(at)==side
