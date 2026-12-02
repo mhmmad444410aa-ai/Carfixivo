@@ -16,3 +16,6 @@ Independent 3D detailing service using ray-projected scratch meshes on eligible 
 
 ## 0.8.0 — career stage 4A
 40 sequentially unlocked service orders with one to four required services and two currently approved vehicles; offline atomic career saves, virtual coins paid once per completed order, dedicated touch-enabled order board, and completion hooks in all four existing 3D services. Free play remains available. These are combinations of existing service types, not 40 distinct environments. Six additional vehicle models, battery/oil, driving and shop upgrades are later 4B+ work, not included here.
+
+## 0.8.1 — career stage 4B
+Permanent offline shop with four purchasable showroom upgrades: LED lighting, premium cabinet, lift and compressor. Prices and ownership persist atomically with career progress and no duplicate charges. Upgrades add actual 3D geometry or lighting to the main showroom; they do not alter service difficulty. Regression tests cover purchases, reload and touch UI. No real-money purchases. Vehicle expansion and new mechanical services remain outstanding.

@@ -12,6 +12,7 @@ func run() -> void:
     state.save_override="user://career-regression-"+str(Time.get_ticks_usec())+".cfg"
     state.load_state()
     if not check(not state.finish_service("repair",0) and not state.start(1),"Free play or locked order accepted"): return
+    if not check(not state.purchase("lights") and not state.purchase("unknown"),"Invalid or unaffordable purchase accepted"): return
     var expected_coins=0
     for id in range(40):
         var order=state.mission(id)
@@ -31,6 +32,14 @@ func run() -> void:
         if not check(state.coins==expected_coins and state.mission_index==id+1 and not state.active,"Reward or unlock failed"): return
         if not check(not state.finish_service(order["services"][-1],vehicle),"Duplicate reward granted"): return
     if not check(not state.start(40),"Out of range order accepted"): return
+    var purchased=0
+    for id in state.UPGRADES:
+        var price=int(state.UPGRADES[id]["price"])
+        if not check(state.purchase(id),"Upgrade purchase failed"): return
+        purchased+=price
+        if not check(state.coins==expected_coins-purchased and not state.purchase(id),"Duplicate charge or wrong balance"): return
+    state.load_state()
+    if not check(state.owned.size()==4 and state.coins==expected_coins-purchased and state.mission_index==40,"Upgrade reload corrupted career"): return
     var path=state.save_path()
     state.free()
     DirAccess.remove_absolute(ProjectSettings.globalize_path(path))

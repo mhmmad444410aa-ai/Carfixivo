@@ -159,5 +159,15 @@ func run() -> void:
         var expected_color=3 if int(car_menu.selected)==0 else 5
         var expected_finish=1 if int(car_menu.selected)==0 else 2
         if not check(int(coat.get_meta("saved_color"))==expected_color and int(coat.get_meta("saved_finish"))==expected_finish,"Showroom restored wrong paint"): return
+    var career=root.get_node("Career")
+    if not check(career.persist(0,0,100,false),"Could not seed isolated shop balance"): return
+    if not await click("Shop"): return
+    if not await scene_ready("res://scenes/UpgradeShop.tscn"): return
+    if not check(not current_scene.buttons["lights"].disabled and current_scene.buttons["cabinet"].disabled,"Shop affordability wrong"): return
+    if not await click("Buy_lights"): return
+    if not check(career.coins==20 and current_scene.buttons["lights"].disabled,"Shop purchase UI failed"): return
+    if not await click("Home"): return
+    if not await scene_ready(menu): return
+    if not check(current_scene.garage_shell.find_child("Upgrade_lights",true,false)!=null and current_scene.key_light.light_energy>1.2,"Purchased upgrade missing in real showroom"): return
     print("PASS: standard GUI navigation, ten menu clicks, repair inspection, wash drag, paint palette and duration spray, application interruption and showroom saved paint")
     quit()

@@ -27,6 +27,8 @@ func _ready() -> void:
     backdrop.mouse_filter=Control.MOUSE_FILTER_IGNORE
     text_label("WORKSHOP CAREER",Vector2(40,22),Vector2(820,56),42)
     balance=text_label("",Vector2(850,25),Vector2(380,48),28)
+    var shop=make_button("Shop","Shop",Vector2(1020,92),Vector2(220,62),"green")
+    shop.pressed.connect(func():get_tree().change_scene_to_file("res://scenes/UpgradeShop.tscn"))
     var home=make_button("Home","Home",Vector2(40,92),Vector2(200,62),"yellow")
     home.pressed.connect(func():get_tree().change_scene_to_file("res://scenes/MainMenu.tscn"))
     previous=make_button("Previous","Previous",Vector2(270,92),Vector2(195,62),"blue")

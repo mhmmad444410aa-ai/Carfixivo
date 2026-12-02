@@ -72,6 +72,7 @@ func build_showroom() -> void:
     stage.add_child(platform)
     platform.position=Vector3(0,-.11,0)
     build_garage()
+    build_upgrades()
     block(Vector3(0,-.28,0),Vector3(16,.18,15),Color("#82929c"))
     camera=Camera3D.new()
     add_child(camera)
@@ -126,6 +127,70 @@ func build_garage() -> void:
         light_mat.emission_enabled=true
         light_mat.emission=Color("#e4f5ff")
         light_mat.emission_energy_multiplier=.55
+
+func upgrade_group(id: String) -> Node3D:
+    var group=Node3D.new()
+    group.name="Upgrade_"+id
+    garage_shell.add_child(group)
+    return group
+
+func upgrade_mesh(group: Node3D,mesh: Mesh,pos: Vector3,color: Color) -> MeshInstance3D:
+    var node=MeshInstance3D.new()
+    node.mesh=mesh
+    var mat=StandardMaterial3D.new()
+    mat.albedo_color=color
+    mat.roughness=.48
+    node.material_override=mat
+    group.add_child(node)
+    node.position=pos
+    return node
+
+func upgrade_box(group: Node3D,pos: Vector3,size: Vector3,color: Color) -> MeshInstance3D:
+    var mesh=BoxMesh.new()
+    mesh.size=size
+    return upgrade_mesh(group,mesh,pos,color)
+
+func build_upgrades() -> void:
+    if "lights" in Career.owned:
+        var group=upgrade_group("lights")
+        key_light.light_energy=1.28
+        for x in [-4.0,0.0,4.0]:
+            var lamp=upgrade_box(group,Vector3(x,3.55,-4.35),Vector3(2.15,.12,.25),Color("#f0ffff"))
+            var mat=lamp.material_override as StandardMaterial3D
+            mat.emission_enabled=true
+            mat.emission=Color("#d7f7ff")
+            mat.emission_energy_multiplier=1.5
+    if "cabinet" in Career.owned:
+        var group=upgrade_group("cabinet")
+        upgrade_box(group,Vector3(-4.8,.62,-3.25),Vector3(1.48,1.24,.75),Color("#167c81"))
+        upgrade_box(group,Vector3(-4.8,1.28,-3.25),Vector3(1.6,.12,.82),Color("#243e50"))
+        for i in range(4):
+            var y=.24+float(i)*.26
+            upgrade_box(group,Vector3(-4.8,y,-2.84),Vector3(1.34,.20,.08),Color("#40b0ad"))
+            upgrade_box(group,Vector3(-4.8,y,-2.77),Vector3(.45,.045,.07),Color("#e4edf0"))
+    if "lift" in Career.owned:
+        var group=upgrade_group("lift")
+        for x in [-3.9,3.9]:
+            upgrade_box(group,Vector3(x,1.35,-1.25),Vector3(.22,2.7,.30),Color("#2382b3"))
+            upgrade_box(group,Vector3(x,.10,-1.25),Vector3(.68,.20,.72),Color("#243e50"))
+            var inward=-signf(x)
+            upgrade_box(group,Vector3(x+inward*.40,.17,-1.25),Vector3(.8,.12,.15),Color("#efb83d"))
+    if "compressor" in Career.owned:
+        var group=upgrade_group("compressor")
+        var tank=CylinderMesh.new()
+        tank.top_radius=.34
+        tank.bottom_radius=.34
+        tank.height=1.12
+        tank.radial_segments=24
+        var vessel=upgrade_mesh(group,tank,Vector3(-4.85,.43,.40),Color("#c34d36"))
+        vessel.rotation_degrees.z=90
+        upgrade_box(group,Vector3(-4.85,.87,.40),Vector3(.46,.32,.45),Color("#263c50"))
+        var gauge=CylinderMesh.new()
+        gauge.top_radius=.105
+        gauge.bottom_radius=.105
+        gauge.height=.075
+        var dial=upgrade_mesh(group,gauge,Vector3(-4.45,.90,.66),Color("#ecf6fa"))
+        dial.rotation_degrees.x=90
 
 func show_car() -> void:
     if is_instance_valid(display_car):
@@ -200,11 +265,20 @@ func build_hud() -> void:
     career_button.name="Career"
     menu_root.add_child(career_button)
     career_button.position=Vector2(898,22)
-    career_button.size=Vector2(334,64)
-    career_button.text="Career • %d coins"%Career.coins
+    career_button.size=Vector2(210,64)
+    career_button.text="Career • %d"%Career.coins
     UI.style(career_button,"yellow",24)
     career_button.pressed.connect(func():open_scene("res://scenes/CareerBoard.tscn"))
     actions.append(career_button)
+    var shop=Button.new()
+    shop.name="Shop"
+    menu_root.add_child(shop)
+    shop.position=Vector2(1118,22)
+    shop.size=Vector2(114,64)
+    shop.text="Shop"
+    UI.style(shop,"green",23)
+    shop.pressed.connect(func():open_scene("res://scenes/UpgradeShop.tscn"))
+    actions.append(shop)
     label(menu_root,"CHOOSE A SERVICE",Vector2(900,108),Vector2(340,40),22,Color("#c9e4f1"))
     var rail=VBoxContainer.new()
     menu_root.add_child(rail)
