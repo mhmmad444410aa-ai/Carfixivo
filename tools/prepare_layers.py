@@ -109,7 +109,8 @@ shadow=Image.new("RGBA",(N,N)); sd=ImageDraw.Draw(shadow)
 sd.ellipse((120,620,904,811),fill=(0,0,0,175))
 icon.alpha_composite(shadow.filter(ImageFilter.GaussianBlur(26)))
 hero=car.copy()
-hero.thumbnail((840,635),Image.Resampling.LANCZOS)
+factor=min(840/hero.width,635/hero.height)
+hero=hero.resize((round(hero.width*factor),round(hero.height*factor)),Image.Resampling.LANCZOS)
 # Center the original vehicle, preserving its aspect ratio and transparency.
 icon.alpha_composite(hero,((N-hero.width)//2,170+(635-hero.height)//2))
 # Clean metallic wrench emblem in a compact circular badge, with no lettering.
