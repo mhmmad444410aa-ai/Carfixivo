@@ -4,3 +4,6 @@ Restored the previously successful Godot 4.6 mesh-based implementation (two GLB 
 
 ## 0.6.1 — stability checkpoint
 Restores saved paint in the showroom, commits vehicle selection only after save succeeds, cancels active touches on application pause or focus loss in all scenes, and adds regression checks for interrupted gestures and independent showroom paint. All existing mesh-render and Android export tests remain required. This is stage 1, not the full 20-item roadmap.
+
+## 0.7.0 visual stage
+Main menu open-front 3D workshop with modeled roller door, cabinets, shelves and lane markings; directional light shadows; stacked service rail and original depth UI skin; revised scalable launcher artwork. Existing repair, wash, paint and touch behavior is preserved. Visual acceptance and real-device frame rate remain to be checked after CI. The icon is original SVG art, not a claim of a 3D-rendered store asset.

@@ -5,6 +5,8 @@ var selected=0
 var display_car: Node3D
 var camera: Camera3D
 var stage: Node3D
+var garage_shell: Node3D
+var key_light: DirectionalLight3D
 var menu_root: Control
 var info: Label
 var loading_label: Label
@@ -43,17 +45,19 @@ func build_showroom() -> void:
     var env=WorldEnvironment.new()
     var e=Environment.new()
     e.background_mode=Environment.BG_COLOR
-    e.background_color=Color("#82b6d3")
+    e.background_color=Color("#172c40")
     e.ambient_light_source=Environment.AMBIENT_SOURCE_COLOR
     e.ambient_light_color=Color("#e6f4ff")
-    e.ambient_light_energy=.75
+    e.ambient_light_energy=.65
     env.environment=e
     add_child(env)
     var key=DirectionalLight3D.new()
     add_child(key)
     key.rotation_degrees=Vector3(-52,-28,0)
-    key.light_energy=.75
-    key.shadow_enabled=false
+    key.light_energy=1.05
+    key.shadow_enabled=true
+    key.directional_shadow_max_distance=22.0
+    key_light=key
     var platform=MeshInstance3D.new()
     var cylinder=CylinderMesh.new()
     cylinder.top_radius=2.8
@@ -62,12 +66,13 @@ func build_showroom() -> void:
     cylinder.radial_segments=64
     platform.mesh=cylinder
     var mat=StandardMaterial3D.new()
-    mat.albedo_color=Color("#365a79")
+    mat.albedo_color=Color("#42576a")
     mat.roughness=.5
     platform.material_override=mat
     stage.add_child(platform)
     platform.position=Vector3(0,-.11,0)
-    block(Vector3(0,-.28,0),Vector3(16,.18,15),Color("#afcedb"))
+    build_garage()
+    block(Vector3(0,-.28,0),Vector3(16,.18,15),Color("#82929c"))
     camera=Camera3D.new()
     add_child(camera)
     camera.projection=Camera3D.PROJECTION_ORTHOGONAL
@@ -75,7 +80,53 @@ func build_showroom() -> void:
     camera.look_at(Vector3(0,1.05,0))
     camera.size=6.1
     camera.h_offset=1.7
+    camera.far=45.0
     camera.current=true
+func garage_piece(pos: Vector3,size: Vector3,color: Color) -> MeshInstance3D:
+    var n=block(pos,size,color)
+    n.reparent(garage_shell)
+    return n
+
+func build_garage() -> void:
+    garage_shell=Node3D.new()
+    garage_shell.name="Real3DGarage"
+    stage.add_child(garage_shell)
+    # Open-front cutaway: rear walls cannot obscure the service vehicle.
+    garage_piece(Vector3(0,2.1,-5.0),Vector3(14,4.2,.25),Color("#d9e4e7"))
+    garage_piece(Vector3(-6.4,2.1,0),Vector3(.25,4.2,10),Color("#c5d5dd"))
+    garage_piece(Vector3(0,.48,-4.84),Vector3(14,.82,.12),Color("#253d50"))
+    garage_piece(Vector3(-6.24,.48,0),Vector3(.12,.82,10),Color("#253d50"))
+    # Industrial roller door with actual slats and structural trim.
+    garage_piece(Vector3(-1.2,1.94,-4.76),Vector3(4.4,3.52,.16),Color("#546a79"))
+    for i in range(13):
+        garage_piece(Vector3(-1.2,.34+float(i)*.25,-4.62),Vector3(4.12,.034,.07),Color("#95abb6"))
+    for x in [-3.46,1.06]:
+        garage_piece(Vector3(x,1.96,-4.50),Vector3(.16,3.72,.20),Color("#253b50"))
+    # Tool cabinets, bench, shelves and stacked containers.
+    garage_piece(Vector3(3.35,.62,-4.15),Vector3(2.3,1.23,.82),Color("#b84e35"))
+    garage_piece(Vector3(3.35,1.29,-4.15),Vector3(2.48,.14,.94),Color("#283f50"))
+    for i in range(4):
+        var y=.28+float(i)*.25
+        garage_piece(Vector3(3.35,y,-3.70),Vector3(2.05,.19,.07),Color("#d36b46"))
+        garage_piece(Vector3(3.35,y,-3.64),Vector3(.56,.045,.07),Color("#dce6e7"))
+    for y in [1.82,2.65]:
+        garage_piece(Vector3(3.6,y,-4.48),Vector3(2.55,.11,.65),Color("#304c60"))
+        for i in range(3):
+            garage_piece(Vector3(2.8+float(i)*.71,y+.22,-4.48),Vector3(.43,.33,.42),[Color("#e7ae49"),Color("#4c929a"),Color("#c8d2d9")][i])
+    for z in [-2.9,1.2]:
+        garage_piece(Vector3(-5.9,.9,z),Vector3(.55,1.8,.55),Color("#344f62"))
+        garage_piece(Vector3(-5.53,.9,z),Vector3(.13,1.8,.55),Color("#e6ae50"))
+    # Service-bay lane markings, real meshes just above the floor.
+    for x in [-3.20,3.20]:
+        for i in range(5):
+            garage_piece(Vector3(x,-.176,-2.5+float(i)*1.20),Vector3(.105,.012,.72),Color("#e9b54f"))
+    for x in [-3.6,2.6]:
+        var lamp=garage_piece(Vector3(x,3.75,-3.3),Vector3(2.25,.12,.38),Color("#edf8ff"))
+        var light_mat=lamp.material_override as StandardMaterial3D
+        light_mat.emission_enabled=true
+        light_mat.emission=Color("#e4f5ff")
+        light_mat.emission_energy_multiplier=.55
+
 func show_car() -> void:
     if is_instance_valid(display_car):
         stage.remove_child(display_car)
@@ -128,20 +179,35 @@ func build_hud() -> void:
     emblem.position=Vector2(28,23)
     emblem.size=Vector2(100,100)
     emblem.mouse_filter=Control.MOUSE_FILTER_IGNORE
-    label(menu_root,"CARFIXIVO",Vector2(146,23),Vector2(560,64),50,Color("#fff5d8"))
-    label(menu_root,"KIDS CAR GARAGE",Vector2(150,88),Vector2(480,36),24,Color("#ffffff"))
-    info=label(menu_root,"",Vector2(120,570),Vector2(590,58),30,Color.WHITE)
+    label(menu_root,"CARFIXIVO",Vector2(146,23),Vector2(560,64),48,Color("#fff5d8"))
+    label(menu_root,"YOUR 3D AUTO WORKSHOP",Vector2(150,88),Vector2(530,36),22,Color("#d8eff7"))
+    info=label(menu_root,"",Vector2(120,610),Vector2(590,58),30,Color.WHITE)
+    var panel=Panel.new()
+    panel.name="ServiceRailBackdrop"
+    menu_root.add_child(panel)
+    panel.position=Vector2(878,95)
+    panel.size=Vector2(374,550)
+    panel.mouse_filter=Control.MOUSE_FILTER_IGNORE
+    var skin=StyleBoxFlat.new()
+    skin.bg_color=Color(0.10,0.17,0.24,0.94)
+    skin.set_corner_radius_all(26)
+    skin.set_border_width_all(2)
+    skin.border_color=Color("#55768c")
+    skin.shadow_color=Color(0,0,0,.35)
+    skin.shadow_size=8
+    panel.add_theme_stylebox_override("panel",skin)
+    label(menu_root,"CHOOSE A SERVICE",Vector2(900,108),Vector2(340,40),22,Color("#c9e4f1"))
     var rail=VBoxContainer.new()
     menu_root.add_child(rail)
-    rail.position=Vector2(902,125)
+    rail.position=Vector2(898,157)
     rail.size=Vector2(334,450)
     rail.mouse_filter=Control.MOUSE_FILTER_IGNORE
-    rail.add_theme_constant_override("separation",15)
+    rail.add_theme_constant_override("separation",14)
     make_button(rail,"Repair","Repair tyres","wrench","blue","res://scenes/RepairBay.tscn")
     make_button(rail,"Wash","Wash car","water","green","res://scenes/WashBay.tscn")
     make_button(rail,"Paint","Paint car","paint","red","res://scenes/PaintBay.tscn")
     make_button(rail,"Garage","Change car","car","yellow","")
-    loading_label=label(menu_root,"",Vector2(900,590),Vector2(334,75),22,Color.WHITE)
+    loading_label=label(menu_root,"",Vector2(900,574),Vector2(334,55),20,Color.WHITE)
     loading_label.horizontal_alignment=HORIZONTAL_ALIGNMENT_CENTER
 func make_button(rail: VBoxContainer,id: String,txt: String,icon: String,tone: String,path: String) -> void:
     var b=Button.new()

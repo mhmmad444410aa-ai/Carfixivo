@@ -62,6 +62,10 @@ func run() -> void:
     change_scene_to_file(menu)
     if not await scene_ready(menu): return
     var initial=int(current_scene.selected)
+    var shell=current_scene.garage_shell as Node3D
+    if not check(shell!=null and shell.get_child_count()>=35,"Showroom real 3D garage geometry missing"): return
+    if not check(current_scene.key_light.shadow_enabled,"Showroom shadows disabled"): return
+    if not check(current_scene.menu_root.find_child("ServiceRailBackdrop",true,false)!=null,"Service rail design missing"): return
     var garage_pos=button("Garage").get_global_rect().get_center()
     touch(garage_pos,true)
     current_scene.notification(Node.NOTIFICATION_APPLICATION_FOCUS_OUT)
