@@ -83,3 +83,45 @@ a.save(O/"foam.png")
 assert car.getpixel((0,0))[3]==0 and car.getpixel((200,160))[3]>0
 assert wheel.getpixel((0,0))[3]==0
 print("Prepared independent illustrated car, paint variants, tyre, hub, four empty bays, dirt and foam.")
+
+
+# Produce the actual Android launcher icon every build, after extracting the old art archive.
+# Supersampled original composition with the game's own isolated car, no text or Godot logo.
+import math
+N=1024
+icon=Image.new("RGBA",(N,N))
+pix=icon.load()
+for y in range(N):
+    for x in range(N):
+        u=(x-490)/720; v=(y-355)/690
+        glow=max(0.0,1.0-math.sqrt(u*u+v*v))
+        pix[x,y]=(int(11+22*glow),int(23+90*glow),int(44+126*glow),255)
+d=ImageDraw.Draw(icon)
+d.rounded_rectangle((32,32,992,992),radius=226,outline=(72,154,191,255),width=10)
+d.rounded_rectangle((49,49,975,975),radius=205,outline=(22,51,80,255),width=4)
+# Illuminated circular workshop bay, behind the vehicle.
+d.ellipse((115,110,909,904),fill=(15,47,76,255),outline=(56,130,165,255),width=10)
+d.arc((122,117,902,897),195,347,fill=(93,208,233,255),width=14)
+d.arc((137,132,887,882),18,145,fill=(246,179,71,255),width=13)
+d.polygon([(120,690),(904,690),(957,835),(67,835)],fill=(12,28,47,255))
+d.line((140,778,884,778),fill=(66,131,155,255),width=8)
+shadow=Image.new("RGBA",(N,N)); sd=ImageDraw.Draw(shadow)
+sd.ellipse((120,620,904,811),fill=(0,0,0,175))
+icon.alpha_composite(shadow.filter(ImageFilter.GaussianBlur(26)))
+hero=car.copy()
+hero.thumbnail((840,635),Image.Resampling.LANCZOS)
+# Center the original vehicle, preserving its aspect ratio and transparency.
+icon.alpha_composite(hero,((N-hero.width)//2,170+(635-hero.height)//2))
+# Clean metallic wrench emblem in a compact circular badge, with no lettering.
+badge=Image.new("RGBA",(260,260)); bd=ImageDraw.Draw(badge)
+bd.ellipse((8,8,252,252),fill=(15,30,49,255),outline=(242,182,67,255),width=13)
+bd.line((78,182,163,97),fill=(8,18,31,255),width=51)
+bd.line((78,182,163,97),fill=(185,211,226,255),width=37)
+bd.ellipse((49,153,107,211),fill=(185,211,226,255),outline=(82,109,129,255),width=5)
+bd.ellipse((67,171,89,193),fill=(15,30,49,255))
+bd.polygon([(136,104),(143,62),(169,43),(190,46),(170,79),(192,97),(221,73),(222,98),(205,126),(175,139),(152,129)],fill=(215,230,239,255))
+bd.line((91,168,152,107),fill=(245,253,255,255),width=7)
+icon.alpha_composite(badge,(735,735))
+icon.resize((512,512),Image.Resampling.LANCZOS).convert("RGB").save(P/"icon.png",optimize=True)
+assert Image.open(P/"icon.png").size==(512,512)
+print("New Carfixivo 512x512 launcher icon generated.")
