@@ -12,6 +12,28 @@ func run() -> void:
     root.add_child(g)
     await process_frame
     g.capture_mode=true
+    # Exercise visible button hitboxes, not only direct state-machine calls.
+    g.screen="home"
+    g.queue_redraw()
+    await process_frame
+    await process_frame
+    g.press(Vector2(1093,195))
+    if not require(g.screen=="jobs","Vertical Play button responds"): return
+    g.queue_redraw()
+    await process_frame
+    await process_frame
+    g.press(Vector2(90,52))
+    if not require(g.screen=="home","Back responds"): return
+    g.queue_redraw()
+    await process_frame
+    await process_frame
+    g.press(Vector2(1093,323))
+    if not require(g.screen=="wash","Vertical Wash button responds"): return
+    g.queue_redraw()
+    await process_frame
+    await process_frame
+    g.press(Vector2(1130,373))
+    if not require(g.tool==1 and not g.down,"Tool selection responds without painting"): return
     g.start_job("wash",0)
     if not require(g.job.marks.size()>5,"Wash positions on actual body"): return
     if not require(not g.job.wash_hit(0,2),"Wrong tool must not advance"): return
@@ -35,6 +57,8 @@ func run() -> void:
     g.start_job("paint",2)
     if not require(g.cells.size()>8,"Paint coverage from actual car mask"): return
     g.colour=3
+    g.paint_brush(g.cells[0])
+    if not require(g.paint_dirty,"Brush schedules a batched upload"): return
     for p in g.cells: g.work(p)
     if not require(g.job.done,"Body brush coverage"): return
     if not require(g.paint_image.get_data()!=g.source_image.get_data(),"Paint pixels actually changed"): return
