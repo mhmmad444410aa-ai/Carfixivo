@@ -109,7 +109,9 @@ func ribbon(center: Vector2) -> ArrayMesh:
             for hit in [a,b,c,d]:
                 var point: Vector3=hit["at"]
                 var normal: Vector3=hit["normal"]
-                v.append(point+normal*.018)
+                # Move the surface ribbon toward the actual viewing ray as well
+                # as its local normal, avoiding depth conflict on curved panels.
+                v.append(point+normal*.018-camera.project_ray_normal(center)*.035)
             for j in [0,1,2,2,1,3]: verts.append(v[j])
     if verts.size()<24: return null
     var arrays=[]
@@ -121,6 +123,7 @@ func ribbon(center: Vector2) -> ArrayMesh:
 
 func setup_side() -> bool:
     for item in scratches:
+        item["mesh"].visible=false
         item["mesh"].queue_free()
     scratches.clear()
     phase=0
@@ -136,10 +139,15 @@ func setup_side() -> bool:
         var mark=MeshInstance3D.new()
         mark.name="BodyScratch"
         mark.mesh=mesh
+        mark.extra_cull_margin=.15
         var m=StandardMaterial3D.new()
         m.shading_mode=BaseMaterial3D.SHADING_MODE_UNSHADED
         m.cull_mode=BaseMaterial3D.CULL_DISABLED
         m.transparency=BaseMaterial3D.TRANSPARENCY_ALPHA
+        m.depth_draw_mode=BaseMaterial3D.DEPTH_DRAW_DISABLED
+        # The saved paint coat is itself transparent. Draw the scratch layer
+        # after that coat rather than allowing distance sorting to hide it.
+        m.render_priority=12
         m.albedo_color=Color(.96,.93,.82,.98)
         mark.material_override=m
         mark.cast_shadow=GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
