@@ -34,6 +34,12 @@ var reward_wait := 0.0
 var selected_kind := "wash"
 var sound_enabled := true
 var capture_mode := false
+var paint_dirty := false
+var paint_upload_elapsed := 0.0
+var brush_elapsed := 0.0
+var active_pointer := -1
+var ui_cache: Dictionary = {}
+var paint_mask: PackedByteArray = PackedByteArray()
 func _ready() -> void:
     for n in ["car","tyre","hub","foam"]:
         textures[n] = load("res://assets/layered/"+n+".png")
@@ -48,6 +54,13 @@ func _ready() -> void:
         sfx[n] = load("res://assets/"+n+".wav")
     source_image = textures["car"].get_image()
     mask_image = source_image.duplicate()
+    source_image.convert(Image.FORMAT_RGBA8)
+    paint_mask.resize(source_image.get_width()*source_image.get_height())
+    for y in range(source_image.get_height()):
+        for x in range(source_image.get_width()):
+            var q = source_image.get_pixel(x,y)
+            if q.a>.5 and q.r>q.g*1.35 and q.r>q.b*1.15 and q.s>.37 and (q.h<.065 or q.h>.94):
+                paint_mask[y*source_image.get_width()+x]=1
     sound = AudioStreamPlayer.new()
     add_child(sound)
     load_progress()
@@ -86,6 +99,10 @@ func label_at(value: String, p: Vector2, size: int, color: Color = Color.WHITE) 
     draw_string_outline(font,p+Vector2(-w*.5,size*.34),value,HORIZONTAL_ALIGNMENT_LEFT,-1,size,5,Color("#162b40"))
     draw_string(font,p+Vector2(-w*.5,size*.34),value,HORIZONTAL_ALIGNMENT_LEFT,-1,size,color)
 func panel(r: Rect2, c: Color, radius: int = 22) -> void:
+    var key = str(c)+":"+str(radius)
+    if ui_cache.has(key):
+        draw_style_box(ui_cache[key],r)
+        return
     var st = StyleBoxFlat.new()
     st.bg_color = c
     st.set_corner_radius_all(radius)
@@ -94,6 +111,7 @@ func panel(r: Rect2, c: Color, radius: int = 22) -> void:
     st.shadow_color = Color(0.03,0.08,0.17,.65)
     st.shadow_size = 6
     st.shadow_offset = Vector2(0,5)
+    ui_cache[key]=st
     draw_style_box(st,r)
 func image_at(n: String,r: Rect2,mod: Color = Color.WHITE) -> void:
     if textures.has(n) and textures[n] != null:
@@ -101,8 +119,12 @@ func image_at(n: String,r: Rect2,mod: Color = Color.WHITE) -> void:
 func btn(r: Rect2,name: String,action: String,c: Color,icon: String = "") -> void:
     panel(r,c)
     if icon != "":
-        image_at(icon,Rect2(r.position+Vector2(12,7),Vector2(r.size.y-14,r.size.y-14)))
-        label_at(name,r.get_center()+Vector2(r.size.y*.38,0),25)
+        var icon_size = minf(r.size.y-18,64)
+        if name.is_empty():
+            image_at(icon,Rect2(r.get_center()-Vector2.ONE*icon_size*.5,Vector2.ONE*icon_size))
+        else:
+            image_at(icon,Rect2(r.position+Vector2(12,(r.size.y-icon_size)*.5),Vector2.ONE*icon_size))
+            label_at(name,r.get_center()+Vector2(icon_size*.38,0),25)
     else:
         label_at(name,r.get_center(),27)
     hitboxes.append({"r":r,"a":action})
@@ -139,6 +161,8 @@ func start_job(kind: String, idx: int = -1) -> void:
     dragging = false
     shift = 0.0
     reward_wait = 0.0
+    paint_dirty = false
+    brush_elapsed = 0.0
     sparks.clear()
     wheel_pos = HUB
     cells.clear()
@@ -170,11 +194,12 @@ func _draw() -> void:
     var bay = screen if screen in ["wash","wheel","paint"] else "garage"
     image_at("bay_"+bay,Rect2(0,0,1280,720))
     if screen == "home":
-        image_at("car_%d"%colour,car_rect())
-        btn(Rect2(30,610,290,85),t("PLAY","العب","JOGAR"),"jobs",Color("#4cab2f"),"tool_play")
-        btn(Rect2(340,610,290,85),t("WASH","غسيل","LAVAR"),"wash",Color("#168fc2"),"tool_spray")
-        btn(Rect2(650,610,290,85),t("TYRES","إطارات","PNEUS"),"wheel",Color("#d68025"),"tool_wrench")
-        btn(Rect2(960,610,290,85),t("PAINT","طلاء","PINTAR"),"paint",Color("#a049c7"),"tool_paint")
+        image_at("car_%d"%colour,Rect2(235,190+shift,650,458))
+        panel(Rect2(940,118,306,548),Color("#172f49"),28)
+        btn(Rect2(957,140,272,110),t("PLAY","العب","JOGAR"),"jobs",Color("#3d8a49"),"tool_play")
+        btn(Rect2(957,268,272,110),t("WASH","غسيل","LAVAR"),"wash",Color("#247da6"),"tool_spray")
+        btn(Rect2(957,396,272,110),t("TYRES","إطارات","PNEUS"),"wheel",Color("#a96d32"),"tool_wrench")
+        btn(Rect2(957,524,272,110),t("PAINT","طلاء","PINTAR"),"paint",Color("#7854ab"),"tool_paint")
         btn(Rect2(34,110,180,56),t("Settings","الإعدادات","Opções"),"settings",Color("#24577a"))
     elif screen == "jobs":
         panel(Rect2(68,112,1144,578),Color("#173c60"))
@@ -245,8 +270,9 @@ func _draw() -> void:
     elif screen == "paint":
         if paint_texture != null:
             draw_texture_rect(paint_texture,car_rect(),false)
+        panel(Rect2(1035,183,190,420),Color("#192f48"),25)
         for i in range(6):
-            var r = Rect2(328+i*104,621,90,74)
+            var r = Rect2(1050+(i%2)*84,207+int(i/2)*124,76,100)
             btn(r,"✓" if colour==i else "","color_%d"%i,C[i])
         hint(t("Choose a colour and spray the body","اختر لونًا ورش هيكل السيارة","Escolha a cor e pinte"))
         if down:
@@ -288,6 +314,16 @@ func finish() -> void:
     play_sfx("reward")
 func _process(delta: float) -> void:
     clock += delta
+    if down and screen=="paint" and reward_wait<=0:
+        brush_elapsed += delta
+        if brush_elapsed>=.055:
+            brush_elapsed=0.0
+            paint_brush(pointer)
+    paint_upload_elapsed += delta
+    if paint_dirty and paint_upload_elapsed>=.033 and paint_texture!=null:
+        paint_texture.update(paint_image)
+        paint_dirty=false
+        paint_upload_elapsed=0.0
     if screen=="home" or screen=="reward":
         shift = sin(clock*2.1)*3.0
     else:
@@ -311,8 +347,6 @@ func paint_brush(p: Vector2) -> void:
     for i in range(cells.size()):
         if p.distance_to(cells[i])<52 and job.paint_hit(i):
             changed = true
-    if not changed:
-        return
     var u = (p-car_rect().position)/car_rect().size
     var center = Vector2(u.x*source_image.get_width(),u.y*source_image.get_height())
     var radius = 44
@@ -320,10 +354,12 @@ func paint_brush(p: Vector2) -> void:
         for x in range(maxi(0,int(center.x)-radius),mini(source_image.get_width(),int(center.x)+radius)):
             if Vector2(x,y).distance_to(center)>radius: continue
             var old = source_image.get_pixel(x,y)
-            if old.a>.5 and old.r>old.g*1.35 and old.r>old.b*1.15 and old.s>.37 and (old.h<.065 or old.h>.94):
-                paint_image.set_pixel(x,y,Color.from_hsv(C[colour].h,old.s,old.v,old.a))
-    paint_texture.update(paint_image)
-    burst(p)
+            if paint_mask[y*source_image.get_width()+x]!=0:
+                var current = paint_image.get_pixel(x,y)
+                var target = Color.from_hsv(C[colour].h,old.s,old.v,old.a)
+                paint_image.set_pixel(x,y,current.lerp(target,.72))
+    paint_dirty=true
+    if changed: burst(p)
     if job.done: finish()
 func work(p: Vector2) -> void:
     if reward_wait>0 or job.done: return
@@ -349,6 +385,8 @@ func work(p: Vector2) -> void:
                     break
             if job.done: finish()
 func action(a: String) -> void:
+    down=false
+    dragging=false
     play_sfx("tap")
     if a.begins_with("job_"):
         var id = int(a.trim_prefix("job_"))
@@ -356,10 +394,13 @@ func action(a: String) -> void:
     elif a.begins_with("tool_"):
         tool=int(a.trim_prefix("tool_"))
     elif a.begins_with("color_"):
-        colour=int(a.trim_prefix("color_"))
+        var new_colour = int(a.trim_prefix("color_"))
+        if new_colour==colour or job.done or reward_wait>0:
+            return
+        colour=new_colour
         if screen=="paint":
             paint_image=source_image.duplicate()
-            paint_texture.update(paint_image)
+            paint_dirty=true
             job.paint_cells.fill(false)
     elif a in ["wash","wheel","paint"]:
         start_job(a)
@@ -392,7 +433,7 @@ func press(p: Vector2) -> void:
 func move(p: Vector2) -> void:
     pointer=p
     if not down: return
-    var steps = maxi(1,ceili(last.distance_to(p)/19))
+    var steps = clampi(ceili(last.distance_to(p)/28),1,24)
     for i in range(1,steps+1):
         work(last.lerp(p,float(i)/steps))
     last=p
@@ -408,15 +449,19 @@ func release(p: Vector2) -> void:
     dragging=false
     down=false
 func _input(e: InputEvent) -> void:
-    if e is InputEventScreenTouch and e.index==0:
-        if e.pressed: press(e.position)
-        else: release(e.position)
-    elif e is InputEventScreenDrag and e.index==0:
+    if e is InputEventScreenTouch:
+        if e.pressed and active_pointer==-1:
+            active_pointer=e.index
+            press(e.position)
+        elif not e.pressed and e.index==active_pointer:
+            release(e.position)
+            active_pointer=-1
+    elif e is InputEventScreenDrag and e.index==active_pointer:
         move(e.position)
-    elif e is InputEventMouseButton and e.button_index==MOUSE_BUTTON_LEFT:
+    elif active_pointer==-1 and e is InputEventMouseButton and e.button_index==MOUSE_BUTTON_LEFT:
         if e.pressed: press(e.position)
         else: release(e.position)
-    elif e is InputEventMouseMotion:
+    elif active_pointer==-1 and e is InputEventMouseMotion:
         move(e.position)
 func capture_all(dir: String) -> void:
     await get_tree().process_frame
