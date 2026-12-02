@@ -176,6 +176,7 @@ func start_job(kind: String, idx: int = -1) -> void:
         job.reset(kind,candidates.size())
         job.marks.assign(candidates)
     elif kind == "paint":
+        if colour==0: colour=3
         for y in range(210,610,29):
             for x in range(342,938,29):
                 var p = Vector2(x,y)
@@ -341,7 +342,7 @@ func _process(delta: float) -> void:
             save_progress()
     queue_redraw()
 func paint_brush(p: Vector2) -> void:
-    if not paintable(p):
+    if job.done or reward_wait>0 or not paintable(p):
         return
     var changed = false
     for i in range(cells.size()):
@@ -415,13 +416,37 @@ func action(a: String) -> void:
         down=false
         dragging=false
         reward_wait=0
+# Hit testing uses the same logical viewport rectangles as drawing, even before the next frame.
+func action_at(p: Vector2) -> String:
+    if screen!="home" and Rect2(32,25,120,54).has_point(p): return "home"
+    if screen=="home":
+        if Rect2(34,110,180,56).has_point(p): return "settings"
+        for i in range(4):
+            if Rect2(957,140+i*128,272,110).has_point(p):
+                return ["jobs","wash","wheel","paint"][i]
+    elif screen=="jobs":
+        for i in range(24):
+            if Rect2(87+(i%6)*184,132+int(i/6)*137,167,119).has_point(p):
+                return "job_%d"%i if i<=unlocked else "locked"
+    elif screen=="settings":
+        if Rect2(305,210,670,85).has_point(p): return "language"
+        if Rect2(305,323,670,85).has_point(p): return "sound"
+    elif screen=="wash":
+        for i in range(3):
+            if Rect2(1057,190+i*127,146,112).has_point(p): return "tool_%d"%i
+    elif screen=="paint":
+        for i in range(6):
+            if Rect2(1050+(i%2)*84,207+int(i/2)*124,76,100).has_point(p): return "color_%d"%i
+    elif screen=="reward":
+        if Rect2(425,432,430,78).has_point(p): return "jobs"
+    return ""
 func press(p: Vector2) -> void:
     pointer=p
     last=p
-    for b in hitboxes:
-        if b["r"].has_point(p):
-            action(b["a"])
-            return
+    var command = action_at(p)
+    if not command.is_empty():
+        action(command)
+        return
     if reward_wait>0: return
     down=true
     if screen=="wheel":
