@@ -196,6 +196,15 @@ func build_hud() -> void:
     skin.shadow_color=Color(0,0,0,.35)
     skin.shadow_size=8
     panel.add_theme_stylebox_override("panel",skin)
+    var career_button=Button.new()
+    career_button.name="Career"
+    menu_root.add_child(career_button)
+    career_button.position=Vector2(898,22)
+    career_button.size=Vector2(334,64)
+    career_button.text="Career • %d coins"%Career.coins
+    UI.style(career_button,"yellow",24)
+    career_button.pressed.connect(func():open_scene("res://scenes/CareerBoard.tscn"))
+    actions.append(career_button)
     label(menu_root,"CHOOSE A SERVICE",Vector2(900,108),Vector2(340,40),22,Color("#c9e4f1"))
     var rail=VBoxContainer.new()
     menu_root.add_child(rail)

@@ -4,6 +4,8 @@ config/name="Carfixivo"
 config/icon="res://assets/ui/preview_icon.svg"
 config/features=PackedStringArray("4.6","GL Compatibility")
 run/main_scene="res://scenes/MainMenu.tscn"
+[autoload]
+Career="*res://scripts/career_state.gd"
 [display]
 window/size/viewport_width=1280
 window/size/viewport_height=720

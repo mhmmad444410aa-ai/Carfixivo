@@ -61,6 +61,13 @@ func run() -> void:
     var menu="res://scenes/MainMenu.tscn"
     change_scene_to_file(menu)
     if not await scene_ready(menu): return
+    if not await click("Career"): return
+    if not await scene_ready("res://scenes/CareerBoard.tscn"): return
+    if not check(current_scene.buttons.size()==8 and not current_scene.buttons[0].disabled and current_scene.buttons[1].disabled,"Career board unlock state failed"): return
+    if not await click("Next"): return
+    if not check(current_scene.page==1 and current_scene.buttons[0].disabled,"Career page navigation failed"): return
+    if not await click("Home"): return
+    if not await scene_ready(menu): return
     if not await click("Polish"): return
     if not await scene_ready("res://scenes/PolishBay.tscn"): return
     if not check(current_scene.ready_ok and current_scene.scratches.size()>=3,"Detailing scene not playable"): return

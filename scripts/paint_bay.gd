@@ -620,6 +620,7 @@ func advance_paint(seconds: float) -> void:
         else:
             completed=true
             saved_ok=STORE.save(bay.VEHICLES[bay.vehicle_index],selected,finish_type)==OK
+            if saved_ok and review_dir=="": Career.finish_service("paint",int(bay.vehicle_index))
             gun.visible=false
     refresh()
 

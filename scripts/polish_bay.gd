@@ -258,6 +258,7 @@ func advance(delta: float) -> void:
         pad.material_override=bay.bay.material(Color("#efb353"),.12,.48)
     else:
         finished=true
+        if review_dir=="": Career.finish_service("polish",int(bay.bay.vehicle_index))
         tool.visible=false
     refresh()
 

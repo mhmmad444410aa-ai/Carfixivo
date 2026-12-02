@@ -853,6 +853,7 @@ func advance_hold(delta: float) -> void:
         else:
             phase=5
             ratchet.visible=false
+            if not testing: Career.finish_service("repair",vehicle_index)
         dragging=""
         ratchet.global_position=tool_home
         ratchet.rotation_degrees=ratchet_rest

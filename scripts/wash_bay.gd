@@ -578,6 +578,7 @@ func stroke(p: Vector2) -> void:
                 return
         else:
             finished=true
+            if review_dir=="": Career.finish_service("wash",int(bay.vehicle_index))
         stop_spray()
     refresh()
     if spray_active and held: update_spray()

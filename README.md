@@ -13,3 +13,6 @@ Original procedural mechanical sound effects for ratchet, tyre fitting, water an
 
 ## 0.7.2 — gameplay stage 3B
 Independent 3D detailing service using ray-projected scratch meshes on eligible body panels, a modeled rotary tool, gradual two-step sanding and polishing on both sides, original tool sound, interruption safety and a fifth menu button. CI checks rendered scratches, progressive removal, stage order, audio shutoff and both vehicle variants; existing tests remain mandatory. The service is a standalone preview and does not yet connect to the planned career progression.
+
+## 0.8.0 — career stage 4A
+40 sequentially unlocked service orders with one to four required services and two currently approved vehicles; offline atomic career saves, virtual coins paid once per completed order, dedicated touch-enabled order board, and completion hooks in all four existing 3D services. Free play remains available. These are combinations of existing service types, not 40 distinct environments. Six additional vehicle models, battery/oil, driving and shop upgrades are later 4B+ work, not included here.
