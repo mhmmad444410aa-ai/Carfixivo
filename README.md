@@ -22,3 +22,6 @@ Permanent offline shop with four purchasable showroom upgrades: LED lighting, pr
 
 ## 0.8.2 — fleet expansion
 Six original procedural 3D vehicle models (hatch, SUV, pickup, van, sedan, roadster) alongside the two approved external GLBs. Independent wheels, separate paintable body, glazing and trim; all eight selectable in free play. Existing career order mapping is preserved for save compatibility. New vehicle service tests are mandatory before Android export. New models are stylised authored geometry, not externally sourced production models.
+
+### 0.8.2 renderer fix
+Procedural primitives are baked into ArrayMesh resources with explicit surface-owned base materials; the replacement wheel owns its copied mesh resources. This addresses the GLES3 null-material diagnostics observed after the first successful new-vehicle repair simulation. Fleet checks now require valid base and active materials. No existing render or gameplay gate is removed.

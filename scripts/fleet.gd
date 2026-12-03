@@ -40,7 +40,6 @@ static func instantiate(id: int) -> Node3D:
         Vector3(length*.5,width*.38,.42)
     ],.34,paint)
     # Flat UV-independent material: only the separate body mesh is eligible.
-    body.material_override=null
     var dark=Color("#243846")
     var glass=Color("#50788f")
     var cabin_start=start
@@ -87,8 +86,20 @@ static func mat(color: Color) -> StandardMaterial3D:
 static func mesh_node(parent: Node3D,id: String,mesh: Mesh,pos: Vector3,color: Color) -> MeshInstance3D:
     var n=MeshInstance3D.new()
     n.name=id
-    n.mesh=mesh
-    n.material_override=mat(color)
+    # Bake PrimitiveMesh surfaces into ArrayMesh resources with owned base
+    # materials. No renderer surface is left with a null base material,
+    # and wheel copies retain their original material after instance overrides.
+    var baked=mesh as ArrayMesh
+    if baked==null:
+        baked=ArrayMesh.new()
+        for i in range(mesh.get_surface_count()):
+            baked.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES,mesh.surface_get_arrays(i))
+            baked.surface_set_material(i,mat(color))
+    else:
+        for i in range(baked.get_surface_count()):
+            if baked.surface_get_material(i)==null:
+                baked.surface_set_material(i,mat(color))
+    n.mesh=baked
     parent.add_child(n)
     n.position=pos
     return n

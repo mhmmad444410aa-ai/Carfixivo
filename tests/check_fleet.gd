@@ -13,6 +13,12 @@ func run() -> void:
             var wheel=car.find_child(FLEET.IDS[i]+"_wheel_"+suffix,true,false)
             assert(wheel!=null)
         if i>=2:
+            for part in car.find_children("*","MeshInstance3D",true,false):
+                var mesh_node=part as MeshInstance3D
+                assert(mesh_node.mesh is ArrayMesh,"Procedural mesh must own its surface resources")
+                for surface in range(mesh_node.mesh.get_surface_count()):
+                    assert(mesh_node.mesh.surface_get_material(surface)!=null,"Missing base surface material")
+                    assert(mesh_node.get_active_material(surface)!=null,"Missing active surface material")
             var base=body.get_active_material(0) as StandardMaterial3D
             assert(base!=null and MATERIALS.make_mask(base,i).get_pixel(0,0).r>.5)
         car.free()

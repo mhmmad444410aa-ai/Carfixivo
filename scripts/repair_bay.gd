@@ -428,6 +428,13 @@ func _ready() -> void:
     hub.position=socket-outward*.03
     # Independent replacement mesh; no changes to body or other wheels.
     replacement=wheel.duplicate() as Node3D
+    # Independently own the procedural wheel's mesh/material resources.
+    # The detached used wheel may change its appearance without mutating the spare.
+    if vehicle_index>=2:
+        for part in replacement.find_children("*","MeshInstance3D",true,false):
+            var m=part as MeshInstance3D
+            if m.mesh!=null:
+                m.mesh=m.mesh.duplicate(true) as Mesh
     replacement.name="ReplacementWheel"
     add_child(replacement)
     replacement.global_transform=wheel_original
