@@ -39,8 +39,9 @@ var full_shell: Node3D
 var cut_shell: Node3D
 var service_y := 0.0
 var visibility_report: Array[Dictionary] = []
-const VEHICLES = ["compact-car","coupe"]
-const VEHICLE_NAMES = ["COZY COMPACT","COZY COUPE"]
+const FLEET=preload("res://scripts/fleet.gd")
+const VEHICLES=FLEET.IDS
+const VEHICLE_NAMES=FLEET.NAMES
 var vehicle_index := 0
 var switch_car: Button
 var guide: MeshInstance3D
@@ -392,7 +393,8 @@ func _ready() -> void:
             testing=true
             capture_dir=arg.trim_prefix("--review=")
     room()
-    car=model(VEHICLES[vehicle_index])
+    car=FLEET.instantiate(vehicle_index)
+    if car!=null: add_child(car)
     if car==null: return
     if not prepare_cozy_car():
         get_tree().quit(3)

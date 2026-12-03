@@ -1,6 +1,7 @@
 extends Node3D
 const UI=preload("res://scripts/menu_theme.gd")
-const VEHICLES=["compact-car","coupe"]
+const FLEET=preload("res://scripts/fleet.gd")
+const VEHICLES=FLEET.IDS
 var selected=0
 var display_car: Node3D
 var camera: Camera3D
@@ -21,7 +22,7 @@ func prefs_path() -> String:
 func _ready() -> void:
     var prefs=ConfigFile.new()
     if prefs.load(prefs_path())==OK:
-        selected=clampi(int(prefs.get_value("garage","vehicle",0)),0,1)
+        selected=clampi(int(prefs.get_value("garage","vehicle",0)),0,VEHICLES.size()-1)
     build_showroom()
     build_hud()
     build_click()
@@ -196,18 +197,17 @@ func show_car() -> void:
     if is_instance_valid(display_car):
         stage.remove_child(display_car)
         display_car.queue_free()
-    var packed=load("res://assets/models/"+VEHICLES[selected]+".glb") as PackedScene
-    if packed==null:
+    display_car=FLEET.instantiate(selected)
+    if display_car==null:
         push_error("Display vehicle missing")
         return
-    display_car=packed.instantiate()
     stage.add_child(display_car)
     var b=vehicle_bounds()
     display_car.scale*=4.5/maxf(.01,maxf(b.size.x,maxf(b.size.y,b.size.z)))
     b=vehicle_bounds()
     display_car.position+=Vector3(-b.get_center().x,-b.position.y+.025,-b.get_center().z)
     preload("res://scripts/vehicle_materials.gd").apply_saved(display_car,selected)
-    info.text=["COMPACT • 01","SPORT COUPE • 02"][selected]
+    info.text="%s • %02d / %02d"%[FLEET.NAMES[selected],selected+1,VEHICLES.size()]
 func vehicle_bounds() -> AABB:
     var b=AABB()
     var first=true

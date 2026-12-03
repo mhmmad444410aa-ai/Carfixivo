@@ -35,6 +35,9 @@ jobs:
           grep -Fx 'config/icon="res://assets/ui/preview_icon.svg"' project.godot
           "$GODOT" --headless --path . --editor --import --quit 2>&1 | tee review_output/import.log
           if grep -E 'SCRIPT ERROR|Parse Error|^ERROR:' review_output/import.log; then exit 1; fi
+          timeout 60 "$GODOT" --headless --path . --script res://tests/check_fleet.gd 2>&1 | tee review_output/fleet.log
+          if grep -E 'SCRIPT ERROR|Parse Error|^ERROR:' review_output/fleet.log; then exit 1; fi
+          grep -F 'PASS: eight real 3D vehicles' review_output/fleet.log
           for vehicle in 0 1; do
             if [ "$vehicle" = 0 ]; then folder=compact; else folder=coupe; fi
             mkdir -p "review_output/$folder"
@@ -45,6 +48,13 @@ jobs:
             for n in 00-workshop-exterior 01-inspection 02-loosen 03-exposed-hub 04-refit 05-service-complete; do test -s "review_output/$folder/$n.png"; done
           done
           python3 tools/cozy_gameplay_sheet.py
+          for vehicle in 2 3 4 5 6 7; do
+            folder="review_output/fleet/$vehicle"
+            mkdir -p "$folder"
+            timeout 100 xvfb-run -a -s "-screen 0 1280x720x24" "$GODOT" --path . --rendering-method gl_compatibility --audio-driver Dummy --resolution 1280x720 res://scenes/RepairBay.tscn -- --vehicle="$vehicle" --review="$PWD/$folder" 2>&1 | tee "$folder/gameplay.log"
+            if grep -E 'SCRIPT ERROR|Parse Error|^ERROR:' "$folder/gameplay.log"; then exit 1; fi
+            grep -F 'PASS: actual projected 3D interaction' "$folder/gameplay.log"
+          done
           for vehicle in 0 1; do
             if [ "$vehicle" = 0 ]; then folder=compact; else folder=coupe; fi
             mkdir -p "review_output/wash/$folder"

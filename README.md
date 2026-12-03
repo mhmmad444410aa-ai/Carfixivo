@@ -19,3 +19,6 @@ Independent 3D detailing service using ray-projected scratch meshes on eligible 
 
 ## 0.8.1 — career stage 4B
 Permanent offline shop with four purchasable showroom upgrades: LED lighting, premium cabinet, lift and compressor. Prices and ownership persist atomically with career progress and no duplicate charges. Upgrades add actual 3D geometry or lighting to the main showroom; they do not alter service difficulty. Regression tests cover purchases, reload and touch UI. No real-money purchases. Vehicle expansion and new mechanical services remain outstanding.
+
+## 0.8.2 — fleet expansion
+Six original procedural 3D vehicle models (hatch, SUV, pickup, van, sedan, roadster) alongside the two approved external GLBs. Independent wheels, separate paintable body, glazing and trim; all eight selectable in free play. Existing career order mapping is preserved for save compatibility. New vehicle service tests are mandatory before Android export. New models are stylised authored geometry, not externally sourced production models.

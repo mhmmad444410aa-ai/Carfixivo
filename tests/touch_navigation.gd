@@ -83,9 +83,9 @@ func run() -> void:
     current_scene.notification(Node.NOTIFICATION_APPLICATION_FOCUS_OUT)
     touch(garage_pos,false)
     if not check(int(current_scene.selected)==initial and current_scene.touch_router.finger==-1,"Focus loss must cancel pending menu click"): return
-    for i in range(10):
+    for i in range(16):
         if not await click("Garage"): return
-        if not check(int(current_scene.selected)==(initial+i+1)%2,"Main menu click lost or duplicated"): return
+        if not check(int(current_scene.selected)==(initial+i+1)%8,"Main menu click lost or duplicated"): return
     await RenderingServer.frame_post_draw
     get_root().get_texture().get_image().save_png("review_output/touch/main-menu.png")
     if not await click("Repair"): return
@@ -151,9 +151,10 @@ func run() -> void:
     if not await scene_ready(menu): return
     var store=preload("res://scripts/vehicle_store.gd")
     if not check(store.save("compact-car",3,1)==OK and store.save("coupe",5,2)==OK,"Could not seed independent saved paint"): return
-    for i in range(2):
+    for i in range(8):
         if not await click("Garage"): return
         var car_menu=current_scene
+        if int(car_menu.selected)>1: continue
         var coat=car_menu.display_car.find_child("SavedPaintCoat",true,false)
         if not check(coat!=null,"Saved paint missing from showroom"): return
         var expected_color=3 if int(car_menu.selected)==0 else 5

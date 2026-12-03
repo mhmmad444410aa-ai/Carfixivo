@@ -1,5 +1,5 @@
 extends RefCounted
-const IDS=["compact-car","coupe"]
+const IDS=preload("res://scripts/fleet.gd").IDS
 const COLORS=[Color("#e44d50"),Color("#3e83da"),Color("#f4b641"),Color("#35ad82"),Color("#9f68d9"),Color("#e98749"),Color("#ed78a7"),Color("#445365")]
 const FINISHES=["Glossy","Matte","Metallic","Pearl"]
 static func path() -> String:

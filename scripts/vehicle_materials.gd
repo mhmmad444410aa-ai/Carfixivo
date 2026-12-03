@@ -3,6 +3,7 @@ const STORE=preload("res://scripts/vehicle_store.gd")
 const SHADER=preload("res://assets/materials/paint_coat.gdshader")
 static func eligible(c: Color,index: int) -> bool:
     if c.v<.16 or c.s<.14: return false
+    if index>=2: return true
     if index==0: return c.h>.29 and c.h<.59
     return c.h>.62 and c.h<.90
 
